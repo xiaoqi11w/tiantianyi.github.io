@@ -342,7 +342,7 @@
         .splash-slide.active {
             opacity: 1;
             transform: translateX(0);
-            pointer-events: all;
+            pointer-events: auto;
             position: relative;
             animation: splashSlideRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
         }
@@ -421,20 +421,27 @@
             -webkit-user-select: all;
         }
         .splash-pledge-input {
+            position: relative;
+            z-index: 2;
             width: 100%;
+            min-height: 44px;
             box-sizing: border-box;
             background: transparent;
             border: none;
             border-bottom: 1.5px solid rgba(44, 36, 28, 0.22);
             border-radius: 0;
             padding: 12px 4px;
-            font-size: 15px;
+            font-size: 16px;
             color: var(--splash-ink);
             font-family: inherit;
             outline: none;
             transition: border-color 0.25s;
             text-align: center;
             caret-color: var(--splash-accent-deep);
+            pointer-events: auto;
+            user-select: text;
+            -webkit-user-select: text;
+            touch-action: manipulation;
         }
         .splash-pledge-input::placeholder {
             color: rgba(44, 36, 28, 0.32);

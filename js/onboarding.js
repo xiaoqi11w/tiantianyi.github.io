@@ -252,12 +252,6 @@
 
         updateUI();
 
-        if (cur === TOTAL - 1) {
-            setTimeout(function() {
-                var inp = document.getElementById('splash-pledge-input');
-                if (inp) inp.focus();
-            }, 450);
-        }
     }
 
     function updateUI() {
