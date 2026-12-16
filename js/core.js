@@ -802,19 +802,150 @@ if (customIntros && customIntros.length > 0) {
             });
         }
 
+let backgroundTimerWorker = null;
+let backgroundTimerNextId = 0;
+const backgroundTimerCallbacks = new Map();
+let backgroundKeepAliveEnabled = false;
+
+function runBackgroundTimerCallback(id) {
+    const timer = backgroundTimerCallbacks.get(id);
+    if (!timer) return;
+    backgroundTimerCallbacks.delete(id);
+    try {
+        timer.callback();
+    } catch (error) {
+        console.error('[background-timer] 定时任务执行失败:', error);
+    }
+}
+
+function fallbackBackgroundTimers() {
+    const worker = backgroundTimerWorker;
+    backgroundTimerWorker = null;
+    if (worker) worker.terminate();
+    backgroundKeepAliveEnabled = false;
+    try {
+        localStorage.setItem('backgroundKeepAlive', '0');
+    } catch (error) {
+        console.error('[background-timer] 无法保存保活状态:', error);
+    }
+    backgroundTimerCallbacks.forEach((timer, id) => {
+        if (timer.timeoutId) return;
+        timer.timeoutId = window.setTimeout(
+            () => runBackgroundTimerCallback(id),
+            Math.max(0, timer.dueAt - Date.now())
+        );
+    });
+}
+
+function startBackgroundTimerWorker() {
+    if (backgroundTimerWorker) return true;
+    if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || !URL.createObjectURL) return false;
+    const workerSource = `
+        const timers = new Map();
+        self.onmessage = event => {
+            const data = event.data || {};
+            if (data.type === 'cancel') {
+                clearTimeout(timers.get(data.id));
+                timers.delete(data.id);
+                return;
+            }
+            if (data.type === 'schedule') {
+                const timer = setTimeout(() => {
+                    timers.delete(data.id);
+                    self.postMessage({ id: data.id });
+                }, Math.max(0, data.delay));
+                timers.set(data.id, timer);
+            }
+        };
+    `;
+    let workerUrl;
+    try {
+        workerUrl = URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
+        const worker = new Worker(workerUrl);
+        backgroundTimerWorker = worker;
+        worker.onmessage = event => runBackgroundTimerCallback(event.data && event.data.id);
+        worker.onerror = event => {
+            console.error('[background-timer] Worker 计时失败:', event.message || event);
+            fallbackBackgroundTimers();
+        };
+        return true;
+    } catch (error) {
+        console.error('[background-timer] Worker 启动失败:', error);
+        return false;
+    } finally {
+        if (workerUrl) URL.revokeObjectURL(workerUrl);
+    }
+}
+
+function scheduleBackgroundTimer(callback, delay) {
+    const delayMs = Math.max(0, Number(delay) || 0);
+    if (backgroundKeepAliveEnabled && backgroundTimerWorker) {
+        const id = ++backgroundTimerNextId;
+        backgroundTimerCallbacks.set(id, { callback, dueAt: Date.now() + delayMs, timeoutId: null });
+        backgroundTimerWorker.postMessage({ type: 'schedule', id, delay: delayMs });
+        return { source: 'worker', id };
+    }
+    return { source: 'window', id: window.setTimeout(callback, delayMs) };
+}
+
+function clearBackgroundTimer(handle) {
+    if (!handle) return;
+    if (handle.source === 'window') {
+        clearTimeout(handle.id);
+        return;
+    }
+    if (handle.source !== 'worker') return;
+    const timer = backgroundTimerCallbacks.get(handle.id);
+    if (timer && timer.timeoutId) clearTimeout(timer.timeoutId);
+    backgroundTimerCallbacks.delete(handle.id);
+    if (backgroundTimerWorker) {
+        backgroundTimerWorker.postMessage({ type: 'cancel', id: handle.id });
+    }
+}
+
+window.setBackgroundKeepAlive = enabled => {
+    if (enabled) {
+        if (!startBackgroundTimerWorker()) return false;
+        backgroundKeepAliveEnabled = true;
+    } else {
+        backgroundKeepAliveEnabled = false;
+        const worker = backgroundTimerWorker;
+        if (worker) {
+            backgroundTimerCallbacks.forEach((timer, id) => {
+                worker.postMessage({ type: 'cancel', id });
+            });
+            fallbackBackgroundTimers();
+            backgroundKeepAliveEnabled = false;
+        }
+    }
+    try {
+        localStorage.setItem('backgroundKeepAlive', backgroundKeepAliveEnabled ? '1' : '0');
+    } catch (error) {
+        console.error('[background-timer] 无法保存保活状态:', error);
+        return false;
+    }
+    return true;
+};
+
+if (localStorage.getItem('backgroundKeepAlive') === '1' && !window.setBackgroundKeepAlive(true)) {
+    console.warn('[background-timer] 后台计时辅助不可用，继续使用页面计时器');
+}
+
 function manageAutoSendTimer() {
     if (autoSendTimer) {
-        clearInterval(autoSendTimer);
+        clearBackgroundTimer(autoSendTimer);
         autoSendTimer = null;
     }
     if (settings.autoSendEnabled) {
         const intervalMs = settings.autoSendInterval * 60 * 1000;
-        
-        autoSendTimer = setInterval(() => {
+
+        const runAutoSend = () => {
             if (!document.body.classList.contains('batch-favorite-mode')) {
-                simulateReply(); 
+                simulateReply();
             }
-        }, intervalMs);
+            autoSendTimer = scheduleBackgroundTimer(runAutoSend, intervalMs);
+        };
+        autoSendTimer = scheduleBackgroundTimer(runAutoSend, intervalMs);
     }
 }
 
@@ -1460,7 +1591,7 @@ if (!isBatchMode && type === 'normal') {
         if (changed) { _updateReadReceiptsDOM(); throttledSaveData(); }
     }, readDelay);
 
-    if (window._pendingReplyTimer) clearTimeout(window._pendingReplyTimer);
+    if (window._pendingReplyTimer) clearBackgroundTimer(window._pendingReplyTimer);
     window._pendingReplyTimer = null;
 
             if (!shouldIgnore) {
@@ -1479,7 +1610,7 @@ if (!isBatchMode && type === 'normal') {
             }
             if (DOMElements.chatContainer) DOMElements.chatContainer.scrollTop = DOMElements.chatContainer.scrollHeight;
         }
-        window._pendingReplyTimer = setTimeout(() => {
+        window._pendingReplyTimer = scheduleBackgroundTimer(() => {
             window._pendingReplyTimer = null;
             simulateReply();
         }, randomDelay);
@@ -1699,7 +1830,7 @@ if (partnerPersonas && partnerPersonas.length > 0 && Math.random() < 0.3) {
             for (let i = 0; i < replyCount; i++) {
                 const delayRange = settings.replyDelayMax - settings.replyDelayMin;
                 delay += settings.replyDelayMin + Math.random() * delayRange;
-                setTimeout(() => {
+                scheduleBackgroundTimer(() => {
                     try {
                     const currentSystemReplyPool = typeof window.getMochiSystemReplyPool === 'function'
                         ? window.getMochiSystemReplyPool(lastUserMessage ? lastUserMessage.text : '')

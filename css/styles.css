@@ -11172,6 +11172,59 @@
             gap: 8px;
             padding: 12px 14px;
         }
+        .mochi-card-top-actions {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 9px;
+            padding: 14px 14px 10px;
+        }
+        .mochi-card-top-actions > button {
+            min-height: 44px;
+            border: 0;
+            border-radius: 13px;
+            padding: 10px 12px;
+            color: #fff;
+            font: inherit;
+            font-size: 13px;
+            font-weight: 750;
+            cursor: pointer;
+            box-shadow: 0 5px 14px rgba(0, 0, 0, 0.12);
+        }
+        #mochi-backup-all { background: linear-gradient(135deg, #5688e8, #426bd0); }
+        #mochi-restore-all { background: linear-gradient(135deg, #36b891, #239573); }
+        .mochi-card-keepalive {
+            grid-column: 1 / -1;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            border: 1px solid var(--border-color);
+            border-radius: 13px;
+            padding: 10px 12px;
+            background: var(--secondary-bg);
+            cursor: pointer;
+        }
+        .mochi-card-keepalive span {
+            display: flex;
+            min-width: 0;
+            flex-direction: column;
+            gap: 3px;
+        }
+        .mochi-card-keepalive strong {
+            color: var(--text-primary);
+            font-size: 13px;
+        }
+        .mochi-card-keepalive small {
+            color: var(--text-secondary);
+            font-size: 10px;
+            line-height: 1.4;
+        }
+        .mochi-card-keepalive input {
+            width: 21px;
+            height: 21px;
+            flex: 0 0 auto;
+            accent-color: var(--accent-color);
+        }
         .mochi-card-filters input,
         .mochi-card-filters select,
         .mochi-setting-row input {

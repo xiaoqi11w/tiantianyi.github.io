@@ -57,6 +57,14 @@
         fish: /摸鱼|偷懒|休息一下/,
         garden: /花园|种花|浇水|花开/
     };
+    const MY_POKE_PRESETS = [
+        '拍了拍对方的头',
+        '戳了戳对方的脸颊',
+        '抱住了对方',
+        '给对方比了个心',
+        '牵起了对方的手',
+        '看着对方发呆'
+    ];
 
     let catalog = null;
     let activeCategory = 'main';
@@ -148,6 +156,34 @@
         });
     };
 
+    const normalizeExistingGroups = (categoryId, items, sourceGroups, getCard) => {
+        const groups = [];
+        const assigned = new Set();
+        (Array.isArray(sourceGroups) ? sourceGroups : []).forEach((sourceGroup, groupIndex) => {
+            const groupItems = Array.isArray(sourceGroup.items) ? sourceGroup.items : [];
+            const cards = groupItems.flatMap(item => {
+                const index = items.indexOf(item);
+                if (index < 0 || assigned.has(index)) return [];
+                assigned.add(index);
+                return [getCard(item, index)];
+            });
+            if (cards.length) groups.push({
+                id: `${categoryId}-group-${groupIndex}`,
+                name: String(sourceGroup.name || `分组 ${groupIndex + 1}`),
+                sourceDisabled: !!sourceGroup.disabled,
+                sourceGroup,
+                cards
+            });
+        });
+        const ungrouped = items.flatMap((item, index) => assigned.has(index) ? [] : [getCard(item, index)]);
+        if (ungrouped.length) groups.unshift({
+            id: `${categoryId}-ungrouped`,
+            name: '未分组',
+            cards: ungrouped
+        });
+        return groups;
+    };
+
     const buildCatalog = () => {
         const source = window.DEFAULT_CARD_DATA;
         if (!source || !Array.isArray(source.main) || !Array.isArray(source.dict_ext)) {
@@ -204,6 +240,32 @@
             name,
             cards
         }));
+        const existingPokes = typeof customPokes !== 'undefined' && Array.isArray(customPokes) ? customPokes : [];
+        const myStickers = typeof myStickerLibrary !== 'undefined' && Array.isArray(myStickerLibrary) ? myStickerLibrary : [];
+        const partnerStickers = typeof stickerLibrary !== 'undefined' && Array.isArray(stickerLibrary) ? stickerLibrary : [];
+        const builtInEmojis = Array.from(new Set([
+            ...(typeof CONSTANTS !== 'undefined' && Array.isArray(CONSTANTS.REPLY_EMOJIS) ? CONSTANTS.REPLY_EMOJIS : []),
+            ...normalizePairGroups(source.emoji, 'system-emojis').flatMap(group => group.cards.map(card => card.text))
+        ].map(value => String(value || '').trim()).filter(Boolean)));
+        const customEmojiItems = typeof customEmojis !== 'undefined' && Array.isArray(customEmojis) ? customEmojis : [];
+        const emojiGroups = [
+            {
+                id: 'emojis-system',
+                name: '系统自带 Emoji',
+                cards: builtInEmojis.map((emoji, index) => ({
+                    id: `emoji-system-${index}`,
+                    text: emoji,
+                    nativeValue: emoji,
+                    emojiSource: 'system'
+                }))
+            },
+            ...normalizeExistingGroups('emojis', customEmojiItems, [], (emoji, index) => ({
+                id: `emoji-custom-${index}`,
+                text: String(emoji || ''),
+                nativeValue: emoji,
+                emojiSource: 'custom'
+            })).map(group => ({ ...group, name: '我的 Emoji' }))
+        ].filter(group => group.cards.length);
 
         return [
             { id: 'main', label: '默认聊天字卡', groups: normalizePairGroups(source.main, 'main') },
@@ -215,6 +277,49 @@
             ...Object.entries(FEATURE_CATEGORIES)
                 .filter(([key]) => Array.isArray(source[key]))
                 .map(([key, label]) => ({ id: key, label, groups: normalizePairGroups(source[key], key) })),
+            {
+                id: 'myStickers',
+                label: '我的表情包',
+                groups: normalizeExistingGroups('myStickers', myStickers, [], (src, index) => ({
+                    id: `my-sticker-${index}`,
+                    text: '表情包',
+                    imageSrc: String(src || ''),
+                    nativeValue: src
+                }))
+            },
+            {
+                id: 'partnerStickers',
+                label: '他的表情包',
+                groups: normalizeExistingGroups('partnerStickers', partnerStickers, [], (src, index) => ({
+                    id: `partner-sticker-${index}`,
+                    text: '表情包',
+                    imageSrc: String(src || ''),
+                    nativeValue: src
+                }))
+            },
+            {
+                id: 'emojis',
+                label: 'Emoji',
+                groups: emojiGroups
+            },
+            {
+                id: 'myPokes',
+                label: '我的拍一拍',
+                groups: normalizeExistingGroups('myPokes', MY_POKE_PRESETS, [], (text, index) => ({
+                    id: `my-poke-${index}`,
+                    text: String(text || '').trim(),
+                    nativeValue: text
+                }))
+            },
+            {
+                id: 'partnerPokes',
+                label: '他的拍一拍',
+                groups: normalizeExistingGroups('partnerPokes', existingPokes, typeof customPokeGroups !== 'undefined' ? customPokeGroups : [], (text, index) => ({
+                    id: `partner-poke-${index}`,
+                    text: String(text || '').trim(),
+                    nativeValue: text
+                }))
+            },
             {
                 id: 'custom',
                 label: '我的字卡',
@@ -233,20 +338,77 @@
     const getCategoryCards = category => category.groups.flatMap(group => group.cards.map(card => ({ card, group })));
     const isCategoryEnabled = categoryId => libraryState.categoryEnabled[categoryId] !== false;
     const isLibraryEnabled = () => libraryState.enabled !== false;
-    const isGroupDisabled = (categoryId, groupId) => !!libraryState.groupDisabled[`${categoryId}:${groupId}`];
+    const isGroupDisabled = (categoryId, groupId, group) =>
+        !!(group && group.sourceDisabled) || !!libraryState.groupDisabled[`${categoryId}:${groupId}`];
     const isCardDisabled = cardId => !!libraryState.disabled[cardId];
+
+    const readDisabledSet = key => {
+        try {
+            const raw = localStorage.getItem(key);
+            return raw ? new Set(JSON.parse(raw)) : new Set();
+        } catch (error) {
+            console.error(`[mochi-card-library] 读取${key}失败:`, error);
+            return new Set();
+        }
+    };
+
+    const saveDisabledSet = (key, set) => {
+        try {
+            localStorage.setItem(key, JSON.stringify(Array.from(set)));
+        } catch (error) {
+            console.error(`[mochi-card-library] 保存${key}失败:`, error);
+            if (typeof showNotification === 'function') showNotification('字卡启停状态保存失败', 'warning');
+        }
+    };
+
+    const getNativeDisabledStorageKey = categoryId => ({
+        myStickers: 'disabledMochiMyStickerItems',
+        partnerStickers: 'disabledStickerItems',
+        emojis: 'disabledMochiEmojiItems',
+        myPokes: 'disabledMochiMyPokeItems',
+        partnerPokes: 'disabledMochiPartnerPokeItems'
+    })[categoryId];
+
+    const isNativeCardDisabled = (categoryId, card) => {
+        const key = getNativeDisabledStorageKey(categoryId);
+        return !!key && readDisabledSet(key).has(card.nativeValue);
+    };
+
+    const toggleNativeCard = (categoryId, card) => {
+        const key = getNativeDisabledStorageKey(categoryId);
+        if (!key) return false;
+        const disabled = readDisabledSet(key);
+        if (disabled.has(card.nativeValue)) disabled.delete(card.nativeValue);
+        else disabled.add(card.nativeValue);
+        saveDisabledSet(key, disabled);
+        return true;
+    };
 
     const getEnabledCards = categoryId => {
         if (!isLibraryEnabled()) return [];
         const category = getCategory(categoryId);
         if (!category || !isCategoryEnabled(categoryId)) return [];
         return category.groups
-            .filter(group => !isGroupDisabled(categoryId, group.id))
+            .filter(group => !isGroupDisabled(categoryId, group.id, group))
             .flatMap(group => group.cards)
-            .filter(card => !isCardDisabled(card.id))
+            .filter(card => !isCardDisabled(card.id) && !isNativeCardDisabled(categoryId, card))
             .map(card => cardText(card).trim())
             .filter(Boolean);
     };
+
+    const getEnabledNativeCards = categoryId => {
+        if (!isLibraryEnabled()) return [];
+        const category = getCategory(categoryId);
+        if (!category || !isCategoryEnabled(categoryId)) return [];
+        return category.groups
+            .filter(group => !isGroupDisabled(categoryId, group.id, group))
+            .flatMap(group => group.cards)
+            .filter(card => !isCardDisabled(card.id) && !isNativeCardDisabled(categoryId, card));
+    };
+
+    const getEnabledNativeValues = categoryId => getEnabledNativeCards(categoryId)
+        .map(card => card.nativeValue)
+        .filter(value => value !== undefined && value !== null);
 
     const makeButton = (text, className, dataset) => {
         const button = document.createElement('button');
@@ -289,6 +451,98 @@
         if (category.groups.some(group => group.id === previous)) select.value = previous;
     };
 
+    const ensureStickerUploadControls = () => {
+        const footer = document.querySelector('.mochi-card-list-footer');
+        if (!footer || footer.querySelector('[data-mochi-upload-owner]')) return;
+        ['mine', 'partner'].forEach(owner => {
+            const button = makeButton(
+                owner === 'mine' ? '上传我的表情包' : '上传他的表情包',
+                '',
+                { mochiUploadOwner: owner }
+            );
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = 'image/*';
+            input.multiple = true;
+            input.hidden = true;
+            input.addEventListener('change', async () => {
+                const files = Array.from(input.files || []);
+                input.value = '';
+                if (!files.length) return;
+                await uploadStickerImages(owner, files);
+            });
+            button.addEventListener('click', () => input.click());
+            footer.append(button, input);
+        });
+    };
+
+    const renderStickerUploadControls = () => {
+        ensureStickerUploadControls();
+        document.querySelectorAll('[data-mochi-upload-owner]').forEach(button => {
+            const category = button.dataset.mochiUploadOwner === 'mine' ? 'myStickers' : 'partnerStickers';
+            button.hidden = activeCategory !== category;
+        });
+    };
+
+    const readStickerFile = file => new Promise((resolve, reject) => {
+        if (typeof window.optimizeImage === 'function') {
+            window.optimizeImage(file, 300, 0.8).then(resolve, reject);
+            return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error || new Error('读取图片失败'));
+        reader.readAsDataURL(file);
+    });
+
+    const uploadStickerImages = async (owner, files) => {
+        const oversized = files.filter(file => file.size > 2 * 1024 * 1024);
+        if (oversized.length && typeof showNotification === 'function') {
+            showNotification(`${oversized.length} 张图片超过 2MB，已跳过`, 'warning');
+        }
+        const validFiles = files.filter(file => file.type.startsWith('image/') && file.size <= 2 * 1024 * 1024);
+        if (!validFiles.length) {
+            if (typeof showNotification === 'function') showNotification('没有可上传的图片（仅支持 2MB 以内的图片）', 'warning');
+            return;
+        }
+
+        const uploaded = [];
+        let failures = 0;
+        for (const file of validFiles) {
+            try {
+                uploaded.push(await readStickerFile(file));
+            } catch (error) {
+                failures++;
+                console.error('[mochi-card-library] 图片处理失败:', error);
+            }
+        }
+        if (!uploaded.length) {
+            if (typeof showNotification === 'function') showNotification('图片处理失败，请换图后重试', 'warning');
+            return;
+        }
+
+        const isMine = owner === 'mine';
+        const key = isMine ? 'myStickerLibrary' : 'stickerLibrary';
+        const current = isMine ? myStickerLibrary : stickerLibrary;
+        const updated = [...(Array.isArray(current) ? current : []), ...uploaded];
+        try {
+            await localforage.setItem(getStorageKey(key), updated);
+            if (isMine) myStickerLibrary = updated;
+            else stickerLibrary = updated;
+            catalog = buildCatalog();
+            renderAll();
+            if (typeof showNotification === 'function') {
+                showNotification(
+                    failures ? `上传完成：${uploaded.length} 张成功，${failures} 张失败` : `已添加 ${uploaded.length} 张表情包`,
+                    failures ? 'warning' : 'success'
+                );
+            }
+        } catch (error) {
+            console.error('[mochi-card-library] 保存表情包失败:', error);
+            if (typeof showNotification === 'function') showNotification('保存失败，请检查本地存储空间', 'warning');
+        }
+    };
+
     const renderCards = () => {
         const container = document.getElementById('mochi-card-list');
         const count = document.getElementById('mochi-card-count');
@@ -321,7 +575,7 @@
                 heading.className = 'mochi-card-group-heading';
                 const title = document.createElement('strong');
                 title.textContent = group.name;
-                const groupDisabled = isGroupDisabled(category.id, group.id);
+                const groupDisabled = isGroupDisabled(category.id, group.id, group);
                 const toggle = makeButton(groupDisabled ? '启用分组' : '停用分组', 'mochi-card-small-button', {
                     action: 'toggle-group',
                     category: category.id,
@@ -331,25 +585,34 @@
                 container.appendChild(heading);
             }
 
-            const disabled = isCardDisabled(card.id);
+            const disabled = isCardDisabled(card.id) || isNativeCardDisabled(category.id, card);
             const row = document.createElement('article');
-            row.className = `mochi-card-row${disabled || !enabled || isGroupDisabled(category.id, group.id) ? ' is-disabled' : ''}`;
+            row.className = `mochi-card-row${disabled || !enabled || isGroupDisabled(category.id, group.id, group) ? ' is-disabled' : ''}`;
+            if (card.imageSrc) {
+                const image = document.createElement('img');
+                image.src = card.imageSrc;
+                image.alt = '表情包';
+                image.loading = 'lazy';
+                image.style.cssText = 'width:64px;height:64px;object-fit:cover;border-radius:10px;flex-shrink:0;';
+                row.appendChild(image);
+            }
             const text = document.createElement('p');
             text.textContent = cardText(card);
+            if (category.id === 'emojis') text.style.fontSize = '24px';
             const actions = document.createElement('div');
             actions.className = 'mochi-card-row-actions';
-            actions.append(
-                makeButton(disabled ? '启用' : '停用', 'mochi-card-small-button', {
-                    action: 'toggle-card',
-                    category: category.id,
-                    card: card.id
-                }),
-                makeButton('编辑', 'mochi-card-small-button', {
+            actions.appendChild(makeButton(disabled ? '启用' : '停用', 'mochi-card-small-button', {
+                action: 'toggle-card',
+                category: category.id,
+                card: card.id
+            }));
+            if (!card.imageSrc && category.id !== 'emojis') {
+                actions.appendChild(makeButton('编辑', 'mochi-card-small-button', {
                     action: 'edit-card',
                     category: category.id,
                     card: card.id
-                })
-            );
+                }));
+            }
             row.append(text, actions);
             container.appendChild(row);
         });
@@ -423,7 +686,7 @@
             appendSettingRow(container, '最少连续回复数', '每次触发时至少发送几条。', makeNumberInput(settings.replyCountMin, 1, 10), 'replyCountMin');
             appendSettingRow(container, '最多连续回复数', '每次触发时最多发送几条。', makeNumberInput(settings.replyCountMax, 1, 10), 'replyCountMax');
             appendSettingRow(container, '启用自动回复', '关闭后对方不会自动回复聊天消息。', makeCheckbox(settings.replyEnabled), 'replyEnabled');
-            appendSettingRow(container, '自定义字卡比例（%）', '其余比例从 Mochi 默认聊天字卡中抽取。', makeNumberInput(replySettings.defaultCardProbability, 0, 100), 'defaultCardProbability');
+            appendSettingRow(container, '我的字卡使用占比（%）', '控制聊天回复中使用自定义字卡的比例；其余按原有设置从系统字卡中抽取。', makeNumberInput(replySettings.defaultCardProbability, 0, 100), 'defaultCardProbability');
             appendSettingRow(container, '启用系统预设字卡', '关闭后自动回复仅从自定义字卡中抽取。', makeCheckbox(replySettings.systemCardsEnabled !== false), 'systemCardsEnabled');
             appendSettingRow(container, '启用词典拼字造句', '开启后，部分自动回复会从聊天词典组合短句。', makeCheckbox(replySettings.dictionarySpellingEnabled), 'dictionarySpellingEnabled');
             appendSettingRow(container, '拼字造句概率（%）', '每条回复触发词典拼字的概率。', makeNumberInput(replySettings.dictionarySpellingProbability, 0, 100), 'dictionarySpellingProbability');
@@ -477,6 +740,7 @@
         renderCategoryTabs();
         renderGroupFilter();
         renderCards();
+        renderStickerUploadControls();
         renderSettingCategories();
         renderSettings();
     };
@@ -595,9 +859,22 @@
             libraryState.categoryEnabled[category] = !isCategoryEnabled(category);
         } else if (action === 'toggle-group') {
             const key = `${category}:${group}`;
-            libraryState.groupDisabled[key] = !libraryState.groupDisabled[key];
+            const currentCategory = getCategory(category);
+            const currentGroup = currentCategory && currentCategory.groups.find(item => item.id === group);
+            if (currentGroup && currentGroup.sourceGroup) {
+                currentGroup.sourceGroup.disabled = !currentGroup.sourceGroup.disabled;
+                currentGroup.sourceDisabled = !!currentGroup.sourceGroup.disabled;
+            } else {
+                libraryState.groupDisabled[key] = !libraryState.groupDisabled[key];
+            }
         } else if (action === 'toggle-card') {
-            libraryState.disabled[card] = !libraryState.disabled[card];
+            const currentCategory = getCategory(category);
+            const currentCard = currentCategory && getCategoryCards(currentCategory).find(item => item.card.id === card);
+            if (currentCard && getNativeDisabledStorageKey(category)) {
+                toggleNativeCard(category, currentCard.card);
+            } else {
+                libraryState.disabled[card] = !libraryState.disabled[card];
+            }
         } else if (action === 'edit-card') {
             editingCustomCard = category === 'custom';
             openEditor(card, editingCustomCard);
@@ -621,6 +898,63 @@
         link.download = 'my-mochi-cards.json';
         link.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+
+    const ensureTopActions = modal => {
+        if (modal.querySelector('.mochi-card-top-actions')) return;
+        const actions = document.createElement('div');
+        actions.className = 'mochi-card-top-actions';
+        actions.innerHTML = `
+            <button type="button" id="mochi-backup-all">备份全部数据</button>
+            <button type="button" id="mochi-restore-all">导入恢复数据</button>
+            <input type="file" id="mochi-restore-file" accept=".json,.zip,application/json,application/zip" hidden>
+            <label class="mochi-card-keepalive">
+                <span><strong>后台尽力保活</strong><small>辅助后台计时；浏览器或系统仍可能暂停页面</small></span>
+                <input type="checkbox" id="mochi-background-keepalive">
+            </label>
+        `;
+        const tabs = modal.querySelector('.mochi-card-app-tabs');
+        if (tabs) tabs.before(actions);
+
+        const backupButton = actions.querySelector('#mochi-backup-all');
+        backupButton.addEventListener('click', () => {
+            if (typeof window.exportAllData === 'function') {
+                window.exportAllData();
+            } else if (typeof showNotification === 'function') {
+                showNotification('全量备份模块未加载，请刷新页面重试', 'error');
+            }
+        });
+
+        const restoreButton = actions.querySelector('#mochi-restore-all');
+        const restoreInput = actions.querySelector('#mochi-restore-file');
+        restoreButton.addEventListener('click', () => restoreInput.click());
+        restoreInput.addEventListener('change', async () => {
+            const file = restoreInput.files && restoreInput.files[0];
+            restoreInput.value = '';
+            if (!file) return;
+            if (typeof window.importAllData !== 'function') {
+                if (typeof showNotification === 'function') showNotification('全量恢复模块未加载，请刷新页面重试', 'error');
+                return;
+            }
+            try {
+                await window.importAllData(file);
+            } catch (error) {
+                console.error('[mochi-card-library] 全量恢复失败:', error);
+                if (typeof showNotification === 'function') showNotification('导入恢复失败，请重试', 'error');
+            }
+        });
+
+        const keepAliveToggle = actions.querySelector('#mochi-background-keepalive');
+        keepAliveToggle.checked = localStorage.getItem('backgroundKeepAlive') === '1';
+        keepAliveToggle.addEventListener('change', () => {
+            if (typeof window.setBackgroundKeepAlive !== 'function'
+                || !window.setBackgroundKeepAlive(keepAliveToggle.checked)) {
+                keepAliveToggle.checked = false;
+                if (typeof showNotification === 'function') {
+                    showNotification('当前浏览器无法启动后台计时辅助', 'warning');
+                }
+            }
+        });
     };
 
     const ensureInitialized = () => {
@@ -707,6 +1041,18 @@
     window.getMochiDictionaryWords = getMochiDictionaryWords;
     window.getMochiCheckinReply = getMochiCheckinReply;
     window.formatMochiReplyCard = formatMochiReplyCard;
+    window.getMochiEnabledEmojis = () => {
+        ensureInitialized();
+        return getEnabledNativeValues('emojis');
+    };
+    window.getMochiEnabledStickers = owner => {
+        ensureInitialized();
+        return getEnabledNativeValues(owner === 'mine' ? 'myStickers' : 'partnerStickers');
+    };
+    window.getMochiEnabledPokes = owner => {
+        ensureInitialized();
+        return getEnabledNativeValues(owner === 'mine' ? 'myPokes' : 'partnerPokes');
+    };
     window.isMochiLibraryEnabled = () => {
         ensureInitialized();
         return isLibraryEnabled();
@@ -716,9 +1062,14 @@
     window.initMochiCardLibrary = () => {
         libraryState = getLibraryState();
         replySettings = getReplySettings();
-        if (!catalog) catalog = buildCatalog();
+        catalog = buildCatalog();
         const modal = document.getElementById('mochi-card-library-modal');
-        if (!modal || modal.dataset.mochiBound === 'true') {
+        if (!modal) {
+            renderAll();
+            return;
+        }
+        ensureTopActions(modal);
+        if (modal.dataset.mochiBound === 'true') {
             renderAll();
             return;
         }
