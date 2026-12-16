@@ -28,6 +28,35 @@
         touch: '互动',
         interact: '动作'
     };
+    const FEATURE_CATEGORIES = {
+        sync: 'TA 此刻',
+        reach: '悄悄话与触感',
+        water: '喝水提醒',
+        piggy: '小猪存钱罐',
+        eat: '吃饭提醒',
+        period: '生理期关怀',
+        room: '房间互动',
+        cjian: '查岗互动',
+        drift: 'TA 的话',
+        deskcheck: '跨桌面查岗',
+        music: '音乐互动',
+        fish: '摸鱼互动',
+        garden: '花园互动'
+    };
+    const FEATURE_TRIGGERS = {
+        sync: /在吗|在不在|你在干嘛|在做什么|此刻|现在呢/,
+        reach: /摸摸|贴贴|抱抱|触碰|触感|悄悄话|靠近/,
+        water: /喝水|水杯|口渴|喝口水/,
+        piggy: /存钱|小猪|攒钱|取钱|零钱/,
+        eat: /吃饭|吃什么|吃了吗|午饭|晚饭|饿了/,
+        period: /生理期|月经|痛经|姨妈/,
+        room: /房间|卧室|床边|桌面/,
+        cjian: /查岗|在哪|到哪了|到家了吗/,
+        deskcheck: /查岗|你在干嘛|在做什么/,
+        music: /音乐|听歌|歌曲/,
+        fish: /摸鱼|偷懒|休息一下/,
+        garden: /花园|种花|浇水|花开/
+    };
 
     let catalog = null;
     let activeCategory = 'main';
@@ -50,6 +79,7 @@
         const appSettings = getAppSettings();
         const saved = appSettings.mochiCardLibrary || {};
         return {
+            enabled: saved.enabled !== false,
             categoryEnabled: saved.categoryEnabled || {},
             groupDisabled: saved.groupDisabled || {},
             disabled: saved.disabled || {},
@@ -177,11 +207,14 @@
 
         return [
             { id: 'main', label: '默认聊天字卡', groups: normalizePairGroups(source.main, 'main') },
-            { id: 'dictionary', label: '聊天词典', groups: normalizePairGroups(source.dict_ext, 'dictionary') },
+            { id: 'dictionary', label: '聊天词典', groups: normalizePairGroups([...(source.dict_ext || []), ...(source.dict || [])], 'dictionary') },
             { id: 'interactions', label: '互动字卡', groups: interactions },
             { id: 'checkin', label: '跨桌面查岗', groups: checkinGroups },
             { id: 'mood', label: '聊天情绪', groups: moodGroups },
             { id: 'taMood', label: 'TA 心情', groups: taMoodGroups },
+            ...Object.entries(FEATURE_CATEGORIES)
+                .filter(([key]) => Array.isArray(source[key]))
+                .map(([key, label]) => ({ id: key, label, groups: normalizePairGroups(source[key], key) })),
             {
                 id: 'custom',
                 label: '我的字卡',
@@ -199,10 +232,12 @@
     const getCategory = categoryId => catalog.find(category => category.id === categoryId);
     const getCategoryCards = category => category.groups.flatMap(group => group.cards.map(card => ({ card, group })));
     const isCategoryEnabled = categoryId => libraryState.categoryEnabled[categoryId] !== false;
+    const isLibraryEnabled = () => libraryState.enabled !== false;
     const isGroupDisabled = (categoryId, groupId) => !!libraryState.groupDisabled[`${categoryId}:${groupId}`];
     const isCardDisabled = cardId => !!libraryState.disabled[cardId];
 
     const getEnabledCards = categoryId => {
+        if (!isLibraryEnabled()) return [];
         const category = getCategory(categoryId);
         if (!category || !isCategoryEnabled(categoryId)) return [];
         return category.groups
@@ -233,6 +268,15 @@
             });
             container.appendChild(button);
         });
+    };
+
+    const renderLibraryMasterToggle = () => {
+        const button = document.getElementById('mochi-library-master-toggle');
+        if (!button) return;
+        const enabled = isLibraryEnabled();
+        button.textContent = enabled ? '已启用 · 点按停用' : '已停用 · 点按启用';
+        button.classList.toggle('is-disabled', !enabled);
+        button.setAttribute('aria-pressed', String(enabled));
     };
 
     const renderGroupFilter = () => {
@@ -418,7 +462,7 @@
             note.textContent = activeSettingCategory === 'group'
                 ? '群聊目前支持手动发送消息，没有自动群聊回复逻辑。'
                 : activeSettingCategory === 'checkin'
-                    ? '查岗题库已完整收录，但当前网站还没有查岗触发界面。'
+                    ? '查岗题库启用后，聊天中出现「你在干嘛」「查岗」等内容时会抽取问答回复；不需要单独界面。'
                     : activeSettingCategory === 'mailbox'
                         ? '可在信箱中使用「回复间隔」控件调整回信时间。'
                         : activeSettingCategory === 'moments'
@@ -429,6 +473,7 @@
     };
 
     const renderAll = () => {
+        renderLibraryMasterToggle();
         renderCategoryTabs();
         renderGroupFilter();
         renderCards();
@@ -584,15 +629,62 @@
         if (!catalog) catalog = buildCatalog();
     };
 
-    const getMochiSystemReplyPool = () => {
+    const getMochiSystemReplyPool = messageText => {
         ensureInitialized();
-        if (replySettings.systemCardsEnabled === false) return [];
-        return getEnabledCards('main');
+        const customPool = getEnabledCards('custom');
+        if (replySettings.systemCardsEnabled === false) return customPool;
+
+        const text = String(messageText || '');
+        const contextualPool = [];
+        Object.entries(FEATURE_TRIGGERS).forEach(([categoryId, trigger]) => {
+            if (trigger.test(text)) contextualPool.push(...getEnabledCards(categoryId));
+        });
+        if (contextualPool.length) return contextualPool;
+
+        const pool = [];
+        ['main', 'interactions', 'mood', 'taMood', 'drift'].forEach(categoryId => {
+            pool.push(...getEnabledCards(categoryId));
+        });
+        pool.push(...customPool);
+        return pool;
     };
 
     const getMochiDictionaryWords = () => {
         ensureInitialized();
-        return getEnabledCards('dictionary');
+        return replySettings.systemCardsEnabled === false ? [] : getEnabledCards('dictionary');
+    };
+
+    const getMochiCheckinReply = messageText => {
+        ensureInitialized();
+        if (!isLibraryEnabled() || replySettings.systemCardsEnabled === false
+            || !isCategoryEnabled('checkin')
+            || !/你在干嘛|在做什么|在忙吗|查岗|你在哪|到家了吗/.test(String(messageText || ''))) return '';
+        const enabledQuestions = (window.MOCHI_CHECKIN_CARDS || []).filter((question, index) => {
+            const categoryKey = String(question.cat || 'checkin');
+            const groupId = `checkin-${categoryKey}`;
+            const cardId = `checkin-${question.id || index}`;
+            return !isGroupDisabled('checkin', groupId) && !isCardDisabled(cardId);
+        });
+        const question = enabledQuestions[Math.floor(Math.random() * enabledQuestions.length)];
+        if (!question) return '';
+        const options = (question.options || []).filter(option => Array.isArray(option.reply) && option.reply.length);
+        const option = options[Math.floor(Math.random() * options.length)];
+        if (!option) return '';
+        const replies = option.reply.map(text => String(text || '').trim()).filter(Boolean);
+        return replies[Math.floor(Math.random() * replies.length)] || '';
+    };
+
+    const formatMochiReplyCard = text => String(text || '')
+        .replace(/\{d\}/g, ['米饭', '面条', '饺子', '粥', '三明治'][Math.floor(Math.random() * 5)])
+        .replace(/\{n\}/g, String(getAppSettings().myName || '你'))
+        .replace(/\{m\}/g, '记得喝水');
+
+    const setMochiLibraryEnabled = enabled => {
+        ensureInitialized();
+        libraryState.enabled = !!enabled;
+        saveState();
+        renderLibraryMasterToggle();
+        renderCards();
     };
 
     const createMochiSpellingReply = () => {
@@ -611,7 +703,15 @@
 
     window.getMochiReplySettings = getReplySettings;
     window.getMochiSystemReplyPool = getMochiSystemReplyPool;
+    window.getMochiChatReplyPool = getMochiSystemReplyPool;
     window.getMochiDictionaryWords = getMochiDictionaryWords;
+    window.getMochiCheckinReply = getMochiCheckinReply;
+    window.formatMochiReplyCard = formatMochiReplyCard;
+    window.isMochiLibraryEnabled = () => {
+        ensureInitialized();
+        return isLibraryEnabled();
+    };
+    window.setMochiLibraryEnabled = setMochiLibraryEnabled;
     window.createMochiSpellingReply = createMochiSpellingReply;
     window.initMochiCardLibrary = () => {
         libraryState = getLibraryState();
@@ -638,6 +738,9 @@
             activeCategory = button.dataset.category;
             visibleCount = PAGE_SIZE;
             renderAll();
+        });
+        document.getElementById('mochi-library-master-toggle').addEventListener('click', () => {
+            setMochiLibraryEnabled(!isLibraryEnabled());
         });
         document.getElementById('mochi-card-group-filter').addEventListener('change', () => {
             visibleCount = PAGE_SIZE;

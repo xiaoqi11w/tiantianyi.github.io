@@ -11141,6 +11141,31 @@
             flex-direction: column;
             overflow: hidden;
         }
+        .mochi-library-master-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 10px 14px 0;
+            color: var(--text-primary);
+            font-size: 12px;
+            font-weight: 650;
+        }
+        .mochi-library-master-row button {
+            border: 1px solid var(--accent-color);
+            border-radius: 999px;
+            padding: 7px 12px;
+            background: var(--accent-color);
+            color: #fff;
+            font: inherit;
+            font-size: 11px;
+            cursor: pointer;
+        }
+        .mochi-library-master-row button.is-disabled {
+            border-color: var(--border-color);
+            background: var(--secondary-bg);
+            color: var(--text-secondary);
+        }
         .mochi-card-filters {
             display: grid;
             grid-template-columns: minmax(0, 1fr) minmax(110px, 0.65fr) auto;

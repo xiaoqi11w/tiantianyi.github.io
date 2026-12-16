@@ -1656,9 +1656,14 @@ if (partnerPersonas && partnerPersonas.length > 0 && Math.random() < 0.3) {
 
             const minReplyCount = Math.max(1, Math.min(10, Number(settings.replyCountMin) || 1));
             const maxReplyCount = Math.max(minReplyCount, Math.min(10, Number(settings.replyCountMax) || 3));
-            const replyCount = minReplyCount === 1 && maxReplyCount === 3
+            const configuredReplyCount = minReplyCount === 1 && maxReplyCount === 3
                 ? (Math.random() < 0.75 ? 1 : (Math.random() < 0.95 ? 2 : 3))
                 : Math.floor(Math.random() * (maxReplyCount - minReplyCount + 1)) + minReplyCount;
+            const lastUserMessage = messages.filter(message => message.sender === 'user' && message.text).slice(-1)[0];
+            const checkinReply = typeof window.getMochiCheckinReply === 'function' && lastUserMessage
+                ? window.getMochiCheckinReply(lastUserMessage.text)
+                : '';
+            const replyCount = checkinReply ? 1 : configuredReplyCount;
             const disabledItemsOnce = (() => {
                 try {
                     const raw = localStorage.getItem('disabledReplyItems');
@@ -1674,9 +1679,9 @@ if (partnerPersonas && partnerPersonas.length > 0 && Math.random() < 0.3) {
                 .map(r => String(r || '').trim())
                 .filter(Boolean);
             const systemReplyPoolOnce = typeof window.getMochiSystemReplyPool === 'function'
-                ? window.getMochiSystemReplyPool()
+                ? window.getMochiSystemReplyPool(lastUserMessage ? lastUserMessage.text : '')
                 : [];
-            if (!customReplyPoolOnce.length && !systemReplyPoolOnce.length) {
+            if (!customReplyPoolOnce.length && !systemReplyPoolOnce.length && !checkinReply) {
                 showNotification('回复库可用内容为空，请到「字卡库」或「自定义回复」中启用可用字卡', 'info', 4000);
                 return;
             }
@@ -1696,9 +1701,18 @@ if (partnerPersonas && partnerPersonas.length > 0 && Math.random() < 0.3) {
                 delay += settings.replyDelayMin + Math.random() * delayRange;
                 setTimeout(() => {
                     try {
-                    const useSystemCards = !customReplyPoolOnce.length
-                        || (systemReplyPoolOnce.length > 0 && Math.random() >= customCardProbability / 100);
-                    const replyPool = useSystemCards ? systemReplyPoolOnce : customReplyPoolOnce;
+                    const currentSystemReplyPool = typeof window.getMochiSystemReplyPool === 'function'
+                        ? window.getMochiSystemReplyPool(lastUserMessage ? lastUserMessage.text : '')
+                        : systemReplyPoolOnce;
+                    const currentCheckinReply = checkinReply && typeof window.getMochiCheckinReply === 'function' && lastUserMessage
+                        ? window.getMochiCheckinReply(lastUserMessage.text)
+                        : '';
+                    const useSystemCards = (!!currentCheckinReply && i === 0)
+                        || !customReplyPoolOnce.length
+                        || (currentSystemReplyPool.length > 0 && Math.random() >= customCardProbability / 100);
+                    const replyPool = currentCheckinReply && i === 0
+                        ? [currentCheckinReply]
+                        : useSystemCards ? currentSystemReplyPool : customReplyPoolOnce;
                     // 被屏蔽或无效项直接换下一个，尽量保证每次都产出可用回复
                     let replyText = '';
                     for (let t = 0; t < 6; t++) {
@@ -1711,6 +1725,10 @@ if (partnerPersonas && partnerPersonas.length > 0 && Math.random() < 0.3) {
                     if (!replyText && i === replyCount - 1) {
                         (function(){try{if(window._typingIndicatorAutoHideTimer){clearTimeout(window._typingIndicatorAutoHideTimer);window._typingIndicatorAutoHideTimer=null;}}catch(e){}var _tiW=document.getElementById('typing-indicator-wrapper');if(_tiW){var _tiInner=_tiW.querySelector('.typing-indicator');if(_tiInner){_tiInner.classList.add('hiding');setTimeout(function(){_tiW.style.display='none';if(_tiInner)_tiInner.classList.remove('hiding');},240);}else{_tiW.style.display='none';}}})();
                         return;
+                    }
+
+                    if (useSystemCards && typeof window.formatMochiReplyCard === 'function') {
+                        replyText = window.formatMochiReplyCard(replyText);
                     }
 
                     if (mochiReplySettings.dictionarySpellingEnabled
@@ -1726,12 +1744,18 @@ if (partnerPersonas && partnerPersonas.length > 0 && Math.random() < 0.3) {
                         if (raw) disabledStickerItems = new Set(JSON.parse(raw));
                     } catch (e) {}
                     const enabledStickerPool = (stickerLibrary || []).filter(s => !disabledStickerItems.has(s));
-                    const stickerReplyProbability = Math.max(0, Math.min(100, Number(mochiReplySettings.stickerReplyProbability) || 0));
+                    const libraryEnabled = typeof window.isMochiLibraryEnabled !== 'function'
+                        || window.isMochiLibraryEnabled();
+                    const stickerReplyProbability = libraryEnabled
+                        ? Math.max(0, Math.min(100, Number(mochiReplySettings.stickerReplyProbability) || 0))
+                        : 0;
                     const shouldSendSticker = enabledStickerPool.length > 0 && Math.random() < stickerReplyProbability / 100;
 
                     let finalText = replyText;
                     let separateEmoji = null;
-                    const emojiReplyProbability = Math.max(0, Math.min(100, Number(mochiReplySettings.emojiReplyProbability) || 0));
+                    const emojiReplyProbability = libraryEnabled
+                        ? Math.max(0, Math.min(100, Number(mochiReplySettings.emojiReplyProbability) || 0))
+                        : 0;
                     if (customEmojis && customEmojis.length > 0 && Math.random() < emojiReplyProbability / 100) {
                         const emoji = customEmojis[Math.floor(Math.random() * customEmojis.length)];
                         if (settings.emojiMixEnabled !== false) {
