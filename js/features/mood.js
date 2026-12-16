@@ -220,6 +220,7 @@ const MOOD_OPTIONS = [
 
 let moodData = {}; 
 let moodTrash = [];
+let moodDataInitialized = false;
 let currentCalendarDate = new Date();
 window.selectedDateStr = null;
 let selectedDateStr = null;
@@ -238,9 +239,11 @@ async function initMoodData() {
     if (savedTrash && Array.isArray(savedTrash)) { moodTrash = savedTrash; }
     window.moodData = moodData;
     window.moodTrash = moodTrash;
+    moodDataInitialized = true;
     checkPartnerDailyMood();
 }
 function checkPartnerDailyMood() {
+    if (!moodDataInitialized) return;
     const today = new Date();
     const dateStr = formatDateStr(today);
     
@@ -248,37 +251,42 @@ function checkPartnerDailyMood() {
         moodData[dateStr] = {};
     }
 
-    if (!moodData[dateStr].partner && moodData[dateStr].partnerChecked === undefined) {
-        moodData[dateStr].partnerChecked = true;
-        if (Math.random() < 0.20) {
-            saveMoodData();
-            return;
-        }
-        const randomMood = getAllMoodOptions()[Math.floor(Math.random() * getAllMoodOptions().length)];
-        moodData[dateStr].partner = randomMood.key;
-        try {
-            const cReplies = (typeof customReplies !== 'undefined') ? customReplies : (window._customReplies || []);
-            const sourcePool = [...cReplies];
-            if (sourcePool.length > 0) {
-                const count = Math.floor(Math.random() * 3) + 1;
-                const chosen = [];
-                const shuffled = [...sourcePool].sort(() => Math.random() - 0.5);
-                for (let i = 0; i < Math.min(count, shuffled.length); i++) {
-                    chosen.push(shuffled[i]);
-                }
-                moodData[dateStr].partnerNote = chosen.join('　');
-            }
-        } catch(e) {  }
-        saveMoodData();
+    const entry = moodData[dateStr];
+    const moods = getAllMoodOptions();
+    const cards = getMoodCardPool();
+    const stickers = getSharedMoodStickerPool();
+    let changed = false;
+
+    if (!entry.user && !entry.mySticker && !entry.note && !entry.myWeather && !entry.userSuppressed) {
+        entry.userChecked = true;
+        if (moods.length) entry.user = moods[Math.floor(Math.random() * moods.length)].key;
+        if (cards.length) entry.note = cards[Math.floor(Math.random() * cards.length)];
+        if (stickers.length) entry.mySticker = stickers[Math.floor(Math.random() * stickers.length)];
+        changed = true;
     }
+    if (!entry.partner && !entry.partnerSticker && !entry.partnerNote && !entry.partnerWeather && !entry.partnerSuppressed) {
+        entry.partnerChecked = true;
+        if (moods.length) entry.partner = moods[Math.floor(Math.random() * moods.length)].key;
+        if (cards.length) entry.partnerNote = cards[Math.floor(Math.random() * cards.length)];
+        if (stickers.length) entry.partnerSticker = stickers[Math.floor(Math.random() * stickers.length)];
+        changed = true;
+    }
+    if (changed) saveMoodData();
 }
-function saveMoodData() {
-    localforage.setItem(getStorageKey('moodCalendar'), moodData);
+async function saveMoodData() {
+    try {
+        await localforage.setItem(getStorageKey('moodCalendar'), moodData);
+    } catch (error) {
+        console.error('[mood] 保存心晴手账失败:', error);
+        showNotification('心晴手账保存失败，请检查浏览器存储空间', 'error');
+        return false;
+    }
     window.moodData = moodData;
     var moodModal = document.getElementById('mood-modal');
     if (moodModal && !moodModal.classList.contains('hidden') && moodModal.style.display !== 'none') {
         renderMoodCalendar();
     }
+    return true;
 }
 function saveCustomMoodOptions() {
     localforage.setItem(getStorageKey('customMoodOptions'), customMoodOptions);
@@ -300,6 +308,119 @@ function formatDateStr(date) {
 
 
 let currentMoodSelection = null; 
+let currentMoodSticker = '';
+function isValidMoodSticker(value) {
+    return typeof value === 'string' && /^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(value);
+}
+function updateMoodStickerPreview(value) {
+    const image = document.getElementById('mood-sticker-preview-image');
+    const placeholder = document.getElementById('mood-sticker-placeholder');
+    const removeButton = document.getElementById('mood-sticker-remove-btn');
+    if (!image || !placeholder || !removeButton) return;
+    const hasSticker = isValidMoodSticker(value);
+    image.hidden = !hasSticker;
+    image.src = hasSticker ? value : '';
+    placeholder.hidden = hasSticker;
+    removeButton.hidden = !hasSticker;
+}
+function getSharedMoodStickerPool() {
+    const sources = [];
+    if (typeof stickerLibrary !== 'undefined' && Array.isArray(stickerLibrary)) sources.push(...stickerLibrary);
+    if (typeof myStickerLibrary !== 'undefined' && Array.isArray(myStickerLibrary)) sources.push(...myStickerLibrary);
+    let disabled = new Set();
+    try {
+        disabled = new Set(JSON.parse(localStorage.getItem('disabledStickerItems') || '[]'));
+    } catch (error) {
+        console.warn('[mood] 读取表情屏蔽列表失败:', error);
+    }
+    return [...new Set(sources.filter(value => typeof value === 'string' && value.trim() && !disabled.has(value)))];
+}
+function getMoodCardPool() {
+    let disabled = new Set();
+    try {
+        disabled = new Set(JSON.parse(localStorage.getItem('disabledReplyItems') || '[]'));
+    } catch (error) {
+        console.warn('[mood] 读取字卡屏蔽列表失败:', error);
+    }
+    (window.customReplyGroups || []).forEach(group => {
+        if (group.disabled && Array.isArray(group.items)) group.items.forEach(item => disabled.add(item));
+    });
+    return (customReplies || []).map(text => String(text || '').trim()).filter(text => text && !disabled.has(text));
+}
+function openMoodStickerPicker() {
+    const picker = document.getElementById('mood-sticker-picker');
+    const grid = document.getElementById('mood-sticker-picker-grid');
+    const empty = document.getElementById('mood-sticker-picker-empty');
+    if (!picker || !grid || !empty) return;
+    const stickers = getSharedMoodStickerPool();
+    grid.replaceChildren();
+    empty.hidden = stickers.length > 0;
+    stickers.forEach((source, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'mood-sticker-picker-item';
+        button.title = `选择表情 ${index + 1}`;
+        const image = document.createElement('img');
+        image.src = source;
+        image.alt = `聊天表情 ${index + 1}`;
+        image.loading = 'lazy';
+        button.appendChild(image);
+        button.addEventListener('click', () => {
+            currentMoodSticker = source;
+            updateMoodStickerPreview(source);
+            picker.classList.remove('active');
+            picker.setAttribute('aria-hidden', 'true');
+        });
+        grid.appendChild(button);
+    });
+    picker.classList.add('active');
+    picker.setAttribute('aria-hidden', 'false');
+}
+function readMoodSticker(file) {
+    return new Promise((resolve, reject) => {
+        const allowedTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+        if (!allowedTypes.includes(file.type)) {
+            reject(new Error('请选择 PNG、JPG、WebP 或 GIF 图片'));
+            return;
+        }
+        if (file.size > 2 * 1024 * 1024) {
+            reject(new Error('表情图片不能超过 2MB'));
+            return;
+        }
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('读取表情图片失败'));
+        reader.onload = () => {
+            const source = String(reader.result || '');
+            if (file.type === 'image/gif') {
+                resolve(source);
+                return;
+            }
+            const image = new Image();
+            image.onerror = () => reject(new Error('无法识别这张表情图片'));
+            image.onload = () => {
+                try {
+                    const maxDimension = 480;
+                    const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+                    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+                    const context = canvas.getContext('2d');
+                    if (!context) {
+                        reject(new Error('当前浏览器无法处理这张表情图片'));
+                        return;
+                    }
+                    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+                    const webp = canvas.toDataURL('image/webp', 0.84);
+                    resolve(webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png'));
+                } catch (error) {
+                    reject(new Error('处理表情图片失败'));
+                }
+            };
+            image.src = source;
+        };
+        reader.readAsDataURL(file);
+    });
+}
 function renderMoodCalendar() {
     const grid = document.getElementById('calendar-grid');
     const monthLabel = document.getElementById('calendar-month-label');
@@ -334,6 +455,8 @@ function renderMoodCalendar() {
     for (let d = 1; d <= daysInMonth; d++) {
         const dayDiv = document.createElement('div');
         dayDiv.className = 'calendar-day';
+        dayDiv.setAttribute('role', 'button');
+        dayDiv.tabIndex = 0;
         
         const dateObj = new Date(year, month, d);
         const dateStr = formatDateStr(dateObj);
@@ -353,33 +476,31 @@ function renderMoodCalendar() {
         const dayData = moodData[dateStr];
         
         if (dayData) {
-            if (dayData.user) {
+            if (dayData.user || dayData.mySticker || dayData.note) {
                 const moodObj = getAllMoodOptions().find(m => m.key === dayData.user);
                 if (moodObj) {
                     stats.me.counts[moodObj.key] = (stats.me.counts[moodObj.key] || 0) + 1;
                     stats.me.total++;
-                    const dot = createMoodDot(moodObj, dayData.note, false);
-                    dotsContainer.appendChild(dot);
                 }
+                dotsContainer.appendChild(createMoodDot(moodObj, false, dayData.mySticker));
             }
-            if (dayData.partner) {
+            if (dayData.partner || dayData.partnerSticker || dayData.partnerNote) {
                 const moodObj = getAllMoodOptions().find(m => m.key === dayData.partner);
                 if (moodObj) {
                     stats.partner.counts[moodObj.key] = (stats.partner.counts[moodObj.key] || 0) + 1;
                     stats.partner.total++;
-                    const dot = createMoodDot(moodObj, dayData.partnerNote, true); 
-                    dotsContainer.appendChild(dot);
                 }
+                dotsContainer.appendChild(createMoodDot(moodObj, true, dayData.partnerSticker));
             }
         }
 
         dayDiv.appendChild(dotsContainer);
 
-        dayDiv.addEventListener('click', () => {
-            const dayEntry = moodData[dateStr];
-            if (dayEntry && (dayEntry.user || dayEntry.partner)) {
-                showDayDetails(dateStr, dayEntry);
-            } else {
+        dayDiv.setAttribute('aria-label', `${year}年${month + 1}月${d}日，点击记录心情`);
+        dayDiv.addEventListener('click', () => openMoodSelector(dateStr, 'me'));
+        dayDiv.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
                 openMoodSelector(dateStr, 'me');
             }
         });
@@ -388,24 +509,55 @@ function renderMoodCalendar() {
     }
 
     updateDualMoodStats(stats);
+    renderMoodTodaySummary();
 }
 
-function createMoodDot(moodObj, note, isPartner) {
+function renderMoodTodaySummary() {
+    const summary = document.getElementById('mood-today-summary');
+    if (!summary) return;
+    const todayStr = formatDateStr(new Date());
+    const entry = moodData[todayStr] || {};
+    const moods = getAllMoodOptions();
+    const myMood = moods.find(mood => mood.key === entry.user);
+    const partnerMood = moods.find(mood => mood.key === entry.partner);
+    const myName = (typeof settings !== 'undefined' && settings.myName) || '我';
+    const partnerName = (typeof settings !== 'undefined' && settings.partnerName) || '梦角';
+    summary.innerHTML = `
+        <div class="mood-today-heading"><div><strong>今天的心晴</strong><span>${todayStr}</span></div><button type="button" id="mood-today-edit">记录今天</button></div>
+        <div class="mood-today-person"><span>${_escapeHtml(myName)}</span><strong>${myMood ? `${_escapeHtml(myMood.kaomoji)} ${_escapeHtml(myMood.label)}` : '还没有记录'}</strong></div>
+        <div class="mood-today-person"><span>${_escapeHtml(partnerName)}</span><strong>${partnerMood ? `${_escapeHtml(partnerMood.kaomoji)} ${_escapeHtml(partnerMood.label)}` : '还没有互动'}</strong></div>
+        ${entry.note ? `<p class="mood-today-note">${_escapeHtml(entry.note)}</p>` : ''}
+    `;
+    [entry.mySticker, entry.partnerSticker].forEach((sticker, index) => {
+        if (!isValidMoodSticker(sticker)) return;
+        const row = summary.querySelectorAll('.mood-today-person')[index];
+        const image = document.createElement('img');
+        image.className = 'mood-calendar-sticker';
+        image.src = sticker;
+        image.alt = '心情表情';
+        row.insertBefore(image, row.querySelector('strong'));
+    });
+    summary.querySelector('#mood-today-edit').addEventListener('click', () => openMoodSelector(todayStr, 'me'));
+}
+
+function createMoodDot(moodObj, isPartner, sticker) {
     const dot = document.createElement('div');
     dot.className = `mood-detail-dot ${isPartner ? 'partner-mood' : ''}`;
-    dot.style.backgroundColor = moodObj.color;
-    
-    if (isPartner) {
-        dot.innerHTML = `
-            <span class="mood-kaomoji-span">${moodObj.kaomoji}</span>
-            <span class="mood-text-span">Ta</span>
-        `;
-    } else {
-        const displayText = (note && note.trim()) ? note : moodObj.label;
-        dot.innerHTML = `
-            <span class="mood-kaomoji-span">${moodObj.kaomoji}</span>
-            <span class="mood-text-span" style="margin-left:2px;">${displayText}</span>
-        `;
+    dot.style.backgroundColor = moodObj ? moodObj.color : 'var(--message-received-bg)';
+    if (isValidMoodSticker(sticker)) {
+        const image = document.createElement('img');
+        image.className = 'mood-calendar-sticker';
+        image.src = sticker;
+        image.alt = isPartner ? '对方的表情' : '我的表情';
+        dot.appendChild(image);
+    }
+    if (moodObj) {
+        const moodText = document.createElement('span');
+        moodText.className = 'mood-text-span';
+        moodText.textContent = isPartner ? `${moodObj.kaomoji} 对方` : `${moodObj.kaomoji} ${moodObj.label}`;
+        dot.appendChild(moodText);
+    } else if (!isValidMoodSticker(sticker)) {
+        dot.textContent = isPartner ? '有记录' : '有记录';
     }
     return dot;
 }
@@ -567,23 +719,30 @@ window.deleteDailyMood = function(dateStr, who) {
         trashItem.payload = {
             user: src.user || null,
             note: src.note || '',
-            myWeather: src.myWeather || ''
+            myWeather: src.myWeather || '',
+            mySticker: src.mySticker || ''
         };
         delete moodData[dateStr].user;
         delete moodData[dateStr].note;
         delete moodData[dateStr].myWeather;
+        delete moodData[dateStr].mySticker;
+        moodData[dateStr].userSuppressed = true;
     } else {
         trashItem.payload = {
             partner: src.partner || null,
             partnerNote: src.partnerNote || '',
-            partnerWeather: src.partnerWeather || ''
+            partnerWeather: src.partnerWeather || '',
+            partnerSticker: src.partnerSticker || ''
         };
         delete moodData[dateStr].partner;
         delete moodData[dateStr].partnerNote;
         delete moodData[dateStr].partnerWeather;
+        delete moodData[dateStr].partnerSticker;
+        moodData[dateStr].partnerSuppressed = true;
     }
 
-    if (!moodData[dateStr].user && !moodData[dateStr].partner) delete moodData[dateStr];
+    if (!['user', 'partner', 'mySticker', 'partnerSticker', 'note', 'partnerNote', 'myWeather', 'partnerWeather']
+        .some(key => moodData[dateStr][key]) && !moodData[dateStr].partnerSuppressed && !moodData[dateStr].userSuppressed) delete moodData[dateStr];
 
     moodTrash.unshift(trashItem);
     saveMoodTrash();
@@ -664,10 +823,14 @@ window.restoreMoodTrashItem = function(trashId) {
         moodData[item.dateStr].user = item.payload.user;
         moodData[item.dateStr].note = item.payload.note || '';
         moodData[item.dateStr].myWeather = item.payload.myWeather || '';
+        moodData[item.dateStr].mySticker = item.payload.mySticker || '';
+        delete moodData[item.dateStr].userSuppressed;
     } else {
         moodData[item.dateStr].partner = item.payload.partner;
         moodData[item.dateStr].partnerNote = item.payload.partnerNote || '';
         moodData[item.dateStr].partnerWeather = item.payload.partnerWeather || '';
+        moodData[item.dateStr].partnerSticker = item.payload.partnerSticker || '';
+        delete moodData[item.dateStr].partnerSuppressed;
     }
 
     moodTrash = moodTrash.filter(t => String(t.id) !== idStr);
@@ -863,35 +1026,50 @@ function switchMoodPage(dir) {
     const indicator = document.getElementById('mood-page-indicator');
     const prevBtn = document.getElementById('mood-page-prev');
     const nextBtn = document.getElementById('mood-page-next');
+    updateMoodFieldLabels();
     if (currentMoodPage === 1) {
         page1.style.display = 'block'; page2.style.display = 'none';
-        indicator.textContent = '第 1 页 · 心情';
+        indicator.textContent = '第 1 页 · 心情与随记';
         prevBtn.disabled = true; nextBtn.disabled = false;
     } else {
         page1.style.display = 'none'; page2.style.display = 'block';
-        const isPartner = currentMoodEditTarget === 'partner';
-        indicator.textContent = '第 2 页 · 随记';
-        document.getElementById('mood-note-label').textContent = isPartner ? '对方随记:' : '随记:';
-        document.getElementById('mood-note-input').placeholder = isPartner ? '记录对方今天发生的事...' : '记录下今天发生的小事...';
+        indicator.textContent = '第 2 页 · 天气';
         prevBtn.disabled = false; nextBtn.disabled = true;
     }
 }
 window.switchMoodPage = switchMoodPage;
+
+function updateMoodFieldLabels() {
+    const isPartner = currentMoodEditTarget === 'partner';
+    const name = isPartner
+        ? ((typeof settings !== 'undefined' && settings.partnerName) || '梦角')
+        : ((typeof settings !== 'undefined' && settings.myName) || '我');
+    document.getElementById('mood-note-label').textContent = isPartner ? `${name}的随记:` : '随记:';
+    document.getElementById('mood-note-input').placeholder = isPartner ? `记录${name}今天发生的事...` : '记录下今天发生的小事...';
+    const weatherLabel = document.getElementById('mood-weather-label');
+    const weatherText = weatherLabel && Array.from(weatherLabel.childNodes).reverse().find(node => node.nodeType === Node.TEXT_NODE);
+    if (weatherText) weatherText.textContent = isPartner ? `${name}的天气 ` : '今日天气 ';
+}
 
 function switchMoodEditTarget(target) {
     currentMoodEditTarget = target;
     document.getElementById('mood-tab-me').classList.toggle('active', target === 'me');
     document.getElementById('mood-tab-partner').classList.toggle('active', target === 'partner');
     const existing = moodData[selectedDateStr];
-    let currentKey, noteVal;
+    let currentKey, noteVal, stickerVal;
     if (target === 'me') {
         currentKey = existing ? existing.user : null;
         noteVal = (existing && existing.note) ? existing.note : '';
+        stickerVal = existing ? existing.mySticker : '';
     } else {
         currentKey = existing ? existing.partner : null;
         noteVal = (existing && existing.partnerNote) ? existing.partnerNote : '';
+        stickerVal = existing ? existing.partnerSticker : '';
     }
     currentMoodSelection = currentKey;
+    updateMoodFieldLabels();
+    currentMoodSticker = isValidMoodSticker(stickerVal) ? stickerVal : '';
+    updateMoodStickerPreview(currentMoodSticker);
     document.getElementById('mood-note-input').value = noteVal;
     renderMoodOptionsGrid(currentKey);
     switchMoodPage(0); 
@@ -927,38 +1105,35 @@ function openMoodSelector(dateStr, editTarget) {
     document.getElementById('mood-tab-partner').classList.toggle('active', currentMoodEditTarget === 'partner');
 
     const existing = moodData[dateStr];
-    let currentKey, noteVal, weatherVal;
+    let currentKey, noteVal, weatherVal, stickerVal;
     if (currentMoodEditTarget === 'me') {
         currentKey = existing ? existing.user : null;
         noteVal = (existing && existing.note) ? existing.note : '';
         weatherVal = (existing && existing.myWeather) ? existing.myWeather : '';
+        stickerVal = existing ? existing.mySticker : '';
     } else {
         currentKey = existing ? existing.partner : null;
         noteVal = (existing && existing.partnerNote) ? existing.partnerNote : '';
         weatherVal = (existing && existing.partnerWeather) ? existing.partnerWeather : '';
+        stickerVal = existing ? existing.partnerSticker : '';
     }
     currentMoodSelection = currentKey;
+    updateMoodFieldLabels();
+    currentMoodSticker = isValidMoodSticker(stickerVal) ? stickerVal : '';
+    updateMoodStickerPreview(currentMoodSticker);
     document.getElementById('mood-note-input').value = noteVal;
     const weatherInput = document.getElementById('mood-weather-input');
     if (weatherInput) weatherInput.value = weatherVal;
-    const weatherLabel = document.getElementById('mood-weather-label');
-    if (weatherLabel) {
-        var pNameW = (typeof settings !== 'undefined' && settings.partnerName) ? settings.partnerName : '梦角';
-        var mNameW = (typeof settings !== 'undefined' && settings.myName) ? settings.myName : '我';
-        if (weatherLabel.firstChild) weatherLabel.firstChild.textContent = currentMoodEditTarget === 'me' ? mNameW + '的天气\u00a0' : pNameW + '的天气\u00a0';
-    }
-
     document.getElementById('mood-page-1').style.display = 'block';
     document.getElementById('mood-page-2').style.display = 'none';
-    document.getElementById('mood-page-indicator').textContent = '第 1 页 · 心情';
+    document.getElementById('mood-page-indicator').textContent = '第 1 页 · 心情与随记';
     document.getElementById('mood-page-prev').disabled = true;
     document.getElementById('mood-page-next').disabled = false;
 
+    overlay.classList.add('active');
     renderMoodOptionsGrid(currentKey);
-    window._moodOverlayRafId = requestAnimationFrame(() => {
-        window._moodOverlayRafId = null;
-        overlay.classList.add('active');
-    });
+    const noteInput = document.getElementById('mood-note-input');
+    if (noteInput) requestAnimationFrame(() => noteInput.focus());
 }
 
 window.editPartnerMoodRecord = function() {
@@ -970,25 +1145,60 @@ window.tempSelectMood = function(key) {
     renderMoodOptionsGrid(key);
 }
 
-document.getElementById('confirm-mood-save').addEventListener('click', () => {
+document.getElementById('confirm-mood-save').addEventListener('click', async () => {
     if (!selectedDateStr) return;
-    if (!currentMoodSelection && currentMoodPage === 1) {
-        showNotification('请先选择一个心情图标', 'warning');
+    const noteValue = document.getElementById('mood-note-input').value.trim();
+    const existingSticker = moodData[selectedDateStr] && moodData[selectedDateStr][currentMoodEditTarget === 'me' ? 'mySticker' : 'partnerSticker'];
+    if (!currentMoodSelection && !currentMoodSticker && !noteValue && !existingSticker) {
+        showNotification('请选择心情、上传表情包或写下随记', 'warning');
         return;
     }
+    const previousEntry = moodData[selectedDateStr] ? { ...moodData[selectedDateStr] } : null;
     if (!moodData[selectedDateStr]) moodData[selectedDateStr] = {};
     const weatherVal = (document.getElementById('mood-weather-input') || {}).value || '';
     if (currentMoodEditTarget === 'me') {
         if (currentMoodSelection) moodData[selectedDateStr].user = currentMoodSelection;
-        moodData[selectedDateStr].note = document.getElementById('mood-note-input').value.trim();
+        delete moodData[selectedDateStr].userSuppressed;
+        moodData[selectedDateStr].userChecked = true;
+        moodData[selectedDateStr].note = noteValue;
         moodData[selectedDateStr].myWeather = weatherVal.trim();
+        if (currentMoodSticker) moodData[selectedDateStr].mySticker = currentMoodSticker;
+        else delete moodData[selectedDateStr].mySticker;
     } else {
         if (currentMoodSelection) moodData[selectedDateStr].partner = currentMoodSelection;
-        moodData[selectedDateStr].partnerNote = document.getElementById('mood-note-input').value.trim();
+        delete moodData[selectedDateStr].partnerSuppressed;
+        moodData[selectedDateStr].partnerChecked = true;
+        moodData[selectedDateStr].partnerNote = noteValue;
         moodData[selectedDateStr].partnerWeather = weatherVal.trim();
+        if (currentMoodSticker) moodData[selectedDateStr].partnerSticker = currentMoodSticker;
+        else delete moodData[selectedDateStr].partnerSticker;
     }
+    const entry = moodData[selectedDateStr];
+    if (!entry.user && !entry.mySticker && !entry.note && !entry.myWeather) {
+        delete entry.user;
+        delete entry.mySticker;
+        delete entry.note;
+        delete entry.myWeather;
+    }
+    if (!entry.partner && !entry.partnerSticker && !entry.partnerNote && !entry.partnerWeather) {
+        delete entry.partner;
+        delete entry.partnerSticker;
+        delete entry.partnerNote;
+        delete entry.partnerWeather;
+    }
+    if (!entry.user && !entry.mySticker && !entry.note && !entry.myWeather && entry.userChecked) {
+        entry.userSuppressed = true;
+    }
+    if (!entry.partner && !entry.partnerSticker && !entry.partnerNote && !entry.partnerWeather && entry.partnerChecked) {
+        entry.partnerSuppressed = true;
+    }
+    if (!Object.keys(entry).length) delete moodData[selectedDateStr];
     
-    saveMoodData();
+    if (!await saveMoodData()) {
+        if (previousEntry) moodData[selectedDateStr] = previousEntry;
+        else delete moodData[selectedDateStr];
+        return;
+    }
     closeMoodOverlay();
     showNotification('记录已保存 ✦', 'success');
     if (typeof playSound === 'function') playSound('mood');
@@ -1008,13 +1218,16 @@ function showDayDetails(dateStr, data) {
     document.getElementById('detail-date').textContent = `${m}月${d}日`;
 
     const mySection = document.getElementById('detail-my-section');
-    if (moodObj) {
+    if (moodObj || data.mySticker || data.note) {
         mySection.style.display = 'block';
-        document.getElementById('detail-kaomoji').textContent = moodObj.kaomoji;
-        document.getElementById('detail-label').textContent = moodObj.label;
-        document.getElementById('detail-label').style.color = moodObj.color;
+        document.getElementById('detail-kaomoji').textContent = moodObj ? moodObj.kaomoji : (data.mySticker ? '🖼️' : '');
+        document.getElementById('detail-label').textContent = moodObj ? moodObj.label : (data.mySticker ? '表情贴图' : '随记');
+        document.getElementById('detail-label').style.color = moodObj ? moodObj.color : 'var(--text-primary)';
         document.getElementById('detail-text').textContent = data.note || "（这天没有写下随记...）";
-        detailView.style.borderLeftColor = moodObj.color;
+        detailView.style.borderLeftColor = moodObj ? moodObj.color : 'var(--accent-color)';
+        const mySticker = document.getElementById('detail-my-sticker');
+        mySticker.hidden = !isValidMoodSticker(data.mySticker);
+        mySticker.src = isValidMoodSticker(data.mySticker) ? data.mySticker : '';
         const myWeatherEl = document.getElementById('detail-my-weather');
         if (myWeatherEl) {
             if (data.myWeather) { myWeatherEl.style.display = 'block'; document.getElementById('detail-my-weather-val').textContent = data.myWeather; }
@@ -1026,15 +1239,18 @@ function showDayDetails(dateStr, data) {
 
     const partnerSection = document.getElementById('detail-partner-section');
     const partnerNoRecord = document.getElementById('detail-partner-no-record');
-    if (data.partner) {
+    if (data.partner || data.partnerSticker || data.partnerNote) {
         const partnerMoodObj = allMoods.find(mo => mo.key === data.partner);
-        if (partnerMoodObj) {
+        if (partnerMoodObj || data.partnerSticker || data.partnerNote) {
             partnerSection.style.display = 'block';
             if (partnerNoRecord) partnerNoRecord.style.display = 'none';
-            document.getElementById('detail-partner-kaomoji').textContent = partnerMoodObj.kaomoji;
-            document.getElementById('detail-partner-label').textContent = partnerMoodObj.label;
-            document.getElementById('detail-partner-label').style.color = partnerMoodObj.color;
+            document.getElementById('detail-partner-kaomoji').textContent = partnerMoodObj ? partnerMoodObj.kaomoji : (data.partnerSticker ? '🖼️' : '');
+            document.getElementById('detail-partner-label').textContent = partnerMoodObj ? partnerMoodObj.label : (data.partnerSticker ? '表情贴图' : '随记');
+            document.getElementById('detail-partner-label').style.color = partnerMoodObj ? partnerMoodObj.color : 'var(--text-primary)';
             document.getElementById('detail-partner-text').textContent = data.partnerNote || "（Ta 这天没有写下任何随记）";
+            const partnerSticker = document.getElementById('detail-partner-sticker');
+            partnerSticker.hidden = !isValidMoodSticker(data.partnerSticker);
+            partnerSticker.src = isValidMoodSticker(data.partnerSticker) ? data.partnerSticker : '';
             const partnerWeatherEl = document.getElementById('detail-partner-weather');
             if (partnerWeatherEl) {
                 if (data.partnerWeather) { partnerWeatherEl.style.display = 'block'; document.getElementById('detail-partner-weather-val').textContent = data.partnerWeather; }
@@ -1083,6 +1299,11 @@ window.closeMoodOverlay = function() {
 window.viewMoodDetailFromEditor = function() {
     if (!selectedDateStr || !moodData[selectedDateStr]) return;
     showDayDetails(selectedDateStr, moodData[selectedDateStr]);
+};
+window.editMoodNoteFromDetail = function() {
+    if (!selectedDateStr) return;
+    openMoodSelector(selectedDateStr, 'me');
+    requestAnimationFrame(() => document.getElementById('mood-note-input').focus());
 };
 document.getElementById('cancel-mood-edit').addEventListener('click', closeMoodOverlay);
 
@@ -1164,6 +1385,11 @@ function initMoodListeners() {
     const viewCalendar = document.getElementById('mood-calendar-view');
     const viewStats = document.getElementById('mood-stats-view');
     const viewTrash = document.getElementById('mood-trash-view');
+    const moodModal = document.getElementById('mood-modal');
+    const moodOverlay = document.getElementById('mood-selector-overlay');
+    if (moodModal && moodOverlay && moodOverlay.parentElement !== moodModal) {
+        moodModal.appendChild(moodOverlay);
+    }
 
     if (btnCalendar && !btnCalendar.dataset.initialized) {
         btnCalendar.dataset.initialized = 'true';
@@ -1258,6 +1484,88 @@ function initMoodListeners() {
             }
         });
     }
+
+    const moodStickerInput = document.getElementById('mood-sticker-input');
+    const moodStickerUploadButton = document.getElementById('mood-sticker-upload-btn');
+    const moodStickerLibraryButton = document.getElementById('mood-sticker-library-btn');
+    const moodStickerRemoveButton = document.getElementById('mood-sticker-remove-btn');
+    const moodStickerPicker = document.getElementById('mood-sticker-picker');
+    const moodStickerPickerClose = document.getElementById('mood-sticker-picker-close');
+    const moodStickerPickerUpload = document.getElementById('mood-sticker-picker-upload');
+    if (moodStickerInput && !moodStickerInput.dataset.initialized) {
+        moodStickerInput.dataset.initialized = 'true';
+        moodStickerUploadButton?.addEventListener('click', () => moodStickerInput.click());
+        moodStickerLibraryButton?.addEventListener('click', openMoodStickerPicker);
+        moodStickerPickerClose?.addEventListener('click', () => {
+            moodStickerPicker.classList.remove('active');
+            moodStickerPicker.setAttribute('aria-hidden', 'true');
+        });
+        moodStickerPickerUpload?.addEventListener('click', () => moodStickerInput.click());
+        moodStickerPicker?.addEventListener('click', event => {
+            if (event.target === moodStickerPicker) {
+                moodStickerPicker.classList.remove('active');
+                moodStickerPicker.setAttribute('aria-hidden', 'true');
+            }
+        });
+        moodStickerRemoveButton?.addEventListener('click', () => {
+            currentMoodSticker = '';
+            updateMoodStickerPreview('');
+        });
+        moodStickerInput.addEventListener('change', async event => {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            try {
+                const imageData = await readMoodSticker(file);
+                if (!Array.isArray(stickerLibrary)) throw new Error('聊天表情库暂不可用，请刷新页面后重试');
+                if (!stickerLibrary.includes(imageData)) {
+                    const updatedLibrary = [...stickerLibrary, imageData];
+                    await localforage.setItem(getStorageKey('stickerLibrary'), updatedLibrary);
+                    stickerLibrary.push(imageData);
+                }
+                currentMoodSticker = imageData;
+                updateMoodStickerPreview(currentMoodSticker);
+                moodStickerPicker?.classList.remove('active');
+                moodStickerPicker?.setAttribute('aria-hidden', 'true');
+                if (typeof throttledSaveData === 'function') throttledSaveData();
+                showNotification('表情已加入聊天表情库并选中', 'success');
+            } catch (error) {
+                console.error('[mood] 处理心情表情失败:', error);
+                showNotification(error.message || '上传表情图片失败', 'warning');
+            } finally {
+                event.target.value = '';
+            }
+        });
+    }
+
+    const moodRandomizeButton = document.getElementById('mood-randomize-btn');
+    if (moodRandomizeButton && !moodRandomizeButton.dataset.initialized) {
+        moodRandomizeButton.dataset.initialized = 'true';
+        moodRandomizeButton.addEventListener('click', () => {
+            const moods = getAllMoodOptions();
+            if (moods.length) {
+                currentMoodSelection = moods[Math.floor(Math.random() * moods.length)].key;
+                renderMoodOptionsGrid(currentMoodSelection);
+            }
+            const cards = getMoodCardPool();
+            if (cards.length) {
+                document.getElementById('mood-note-input').value = cards[Math.floor(Math.random() * cards.length)];
+            }
+            const stickers = getSharedMoodStickerPool();
+            if (stickers.length) {
+                currentMoodSticker = stickers[Math.floor(Math.random() * stickers.length)];
+                updateMoodStickerPreview(currentMoodSticker);
+            }
+            if (!cards.length && !stickers.length) {
+                showNotification('已随机选择心晴；字卡库和聊天表情库目前没有可用内容', 'info');
+            } else if (!cards.length) {
+                showNotification('已随机选择心晴和聊天表情；字卡库目前没有可用内容', 'info');
+            } else if (!stickers.length) {
+                showNotification('已随机选择心晴和字卡；聊天表情库目前没有图片', 'info');
+            } else {
+                showNotification('已随机生成心晴、字卡和聊天表情，可以继续修改', 'success');
+            }
+        });
+    }
     
     const cancelMoodBtn = document.getElementById('cancel-mood-edit');
     if (cancelMoodBtn && !cancelMoodBtn.dataset.initialized) {
@@ -1294,6 +1602,16 @@ function initMoodListeners() {
             const m = currentCalendarDate.getMonth();
             currentCalendarDate = new Date(y, m + 1, 1);
             renderMoodCalendar();
+        });
+    }
+
+    const todayBtn = document.getElementById('mood-today-btn');
+    if (todayBtn && !todayBtn.dataset.initialized) {
+        todayBtn.dataset.initialized = 'true';
+        todayBtn.addEventListener('click', () => {
+            currentCalendarDate = new Date();
+            renderMoodCalendar();
+            document.getElementById('btn-view-calendar').click();
         });
     }
 }

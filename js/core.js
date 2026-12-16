@@ -157,6 +157,21 @@ function loadMoreHistory() {
                 musicPlayerEnabled: false,
                 replyDelayMin: 3000,
                 replyDelayMax: 7000,
+                replyCountMin: 1,
+                replyCountMax: 3,
+                mochiReplySettings: {
+                    systemCardsEnabled: true,
+                    defaultCardProbability: 50,
+                    dictionarySpellingEnabled: false,
+                    dictionarySpellingProbability: 25,
+                    dictionaryWordMin: 2,
+                    dictionaryWordMax: 5,
+                    stickerReplyProbability: 20,
+                    emojiReplyProbability: 20,
+                    mailboxReplyIntervalHours: 10,
+                    momentsIntervalHours: 6
+                },
+                mochiCardLibrary: null,
                 inChatAvatarEnabled: true,
                 inChatAvatarSize: 36,
                 inChatAvatarPosition: 'center',
@@ -1639,11 +1654,11 @@ if (partnerPersonas && partnerPersonas.length > 0 && Math.random() < 0.3) {
                 return;
             }
 
-            const replyCount = Math.random() < 0.75 ? 1: (Math.random() < 0.95 ? 2: 3);
-            if (!customReplies || customReplies.length === 0) {
-                showNotification('回复库为空，请先到「自定义回复」中添加内容', 'info', 3500);
-                return;
-            }
+            const minReplyCount = Math.max(1, Math.min(10, Number(settings.replyCountMin) || 1));
+            const maxReplyCount = Math.max(minReplyCount, Math.min(10, Number(settings.replyCountMax) || 3));
+            const replyCount = minReplyCount === 1 && maxReplyCount === 3
+                ? (Math.random() < 0.75 ? 1 : (Math.random() < 0.95 ? 2 : 3))
+                : Math.floor(Math.random() * (maxReplyCount - minReplyCount + 1)) + minReplyCount;
             const disabledItemsOnce = (() => {
                 try {
                     const raw = localStorage.getItem('disabledReplyItems');
@@ -1654,14 +1669,21 @@ if (partnerPersonas && partnerPersonas.length > 0 && Math.random() < 0.3) {
             (window.customReplyGroups || []).forEach(g => {
                 if (g.disabled && Array.isArray(g.items)) g.items.forEach(item => disabledGroupItemsOnce.add(item));
             });
-            const replyPoolOnce = customReplies
+            const customReplyPoolOnce = (customReplies || [])
                 .filter(r => !disabledItemsOnce.has(r) && !disabledGroupItemsOnce.has(r))
                 .map(r => String(r || '').trim())
                 .filter(Boolean);
-            if (!replyPoolOnce.length) {
-                showNotification('回复库可用内容为空（可能被分组禁用或屏蔽），请到「自定义回复」中调整', 'info', 4000);
+            const systemReplyPoolOnce = typeof window.getMochiSystemReplyPool === 'function'
+                ? window.getMochiSystemReplyPool()
+                : [];
+            if (!customReplyPoolOnce.length && !systemReplyPoolOnce.length) {
+                showNotification('回复库可用内容为空，请到「字卡库」或「自定义回复」中启用可用字卡', 'info', 4000);
                 return;
             }
+            const mochiReplySettings = typeof window.getMochiReplySettings === 'function'
+                ? window.getMochiReplySettings()
+                : (settings.mochiReplySettings || {});
+            const customCardProbability = Math.max(0, Math.min(100, Number(mochiReplySettings.defaultCardProbability) || 0));
 
             // 确认有可用回复后再展示“正在输入中”，避免空转
             showTypingIndicator();
@@ -1674,7 +1696,9 @@ if (partnerPersonas && partnerPersonas.length > 0 && Math.random() < 0.3) {
                 delay += settings.replyDelayMin + Math.random() * delayRange;
                 setTimeout(() => {
                     try {
-                    const replyPool = replyPoolOnce;
+                    const useSystemCards = !customReplyPoolOnce.length
+                        || (systemReplyPoolOnce.length > 0 && Math.random() >= customCardProbability / 100);
+                    const replyPool = useSystemCards ? systemReplyPoolOnce : customReplyPoolOnce;
                     // 被屏蔽或无效项直接换下一个，尽量保证每次都产出可用回复
                     let replyText = '';
                     for (let t = 0; t < 6; t++) {
@@ -1689,17 +1713,26 @@ if (partnerPersonas && partnerPersonas.length > 0 && Math.random() < 0.3) {
                         return;
                     }
 
+                    if (mochiReplySettings.dictionarySpellingEnabled
+                        && Math.random() < Math.max(0, Math.min(100, Number(mochiReplySettings.dictionarySpellingProbability) || 0)) / 100
+                        && typeof window.createMochiSpellingReply === 'function') {
+                        const spellingReply = window.createMochiSpellingReply();
+                        if (spellingReply) replyText = spellingReply;
+                    }
+
                     let disabledStickerItems = new Set();
                     try {
                         const raw = localStorage.getItem('disabledStickerItems');
                         if (raw) disabledStickerItems = new Set(JSON.parse(raw));
                     } catch (e) {}
                     const enabledStickerPool = (stickerLibrary || []).filter(s => !disabledStickerItems.has(s));
-                    const shouldSendSticker = enabledStickerPool.length > 0 && Math.random() < 0.2;
+                    const stickerReplyProbability = Math.max(0, Math.min(100, Number(mochiReplySettings.stickerReplyProbability) || 0));
+                    const shouldSendSticker = enabledStickerPool.length > 0 && Math.random() < stickerReplyProbability / 100;
 
                     let finalText = replyText;
                     let separateEmoji = null;
-                    if (customEmojis && customEmojis.length > 0 && Math.random() < 0.2) {
+                    const emojiReplyProbability = Math.max(0, Math.min(100, Number(mochiReplySettings.emojiReplyProbability) || 0));
+                    if (customEmojis && customEmojis.length > 0 && Math.random() < emojiReplyProbability / 100) {
                         const emoji = customEmojis[Math.floor(Math.random() * customEmojis.length)];
                         if (settings.emojiMixEnabled !== false) {
                             finalText = Math.random() < 0.5

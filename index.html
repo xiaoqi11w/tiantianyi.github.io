@@ -13,18 +13,18 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="icon" type="image/png" sizes="192x192" href="https://file.youtochat.com/images/20260216/1771224856844_qdqqd.jpeg">
-    <link rel="apple-touch-icon" href="https://file.youtochat.com/images/20260216/1771224856844_qdqqd.jpeg">
+    <link rel="icon" href="icons/icon5.jpg.jpg">
+    <link rel="apple-touch-icon" href="icons/icon5.jpg.jpg">
     <meta name="apple-mobile-web-app-title" content="ʚ𝑳𝑶𝑽𝑬ɞ">
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/localforage/1.10.0/localforage.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 
-    <link rel="stylesheet" href="css/styles.css">
+    <link rel="stylesheet" href="css/styles.css?v=20261214-music-library-10">
 
     <style id="css-live-preview-style"></style>
 </head>
-<body>
+<body class="home-screen-active">
 <div id="splash-declaration">
     <div class="splash-letter">
         <header class="splash-letter-header">
@@ -177,6 +177,68 @@
             <div id="loader-status-text" style="font-size:10px;opacity:0.5;letter-spacing:1px;color:var(--welcome-text-sub);margin-top:4px;font-family:monospace;"></div>
         </div>
     </div>
+    <main id="home-screen" class="home-screen" aria-label="桌面">
+        <div class="home-screen-toolbar">
+            <div class="home-screen-brand"><i class="fas fa-satellite-dish"></i><span>传讯</span></div>
+            <button type="button" class="home-wallpaper-button" id="home-wallpaper-button">
+                <i class="fas fa-image"></i><span>更换壁纸</span>
+            </button>
+            <input type="file" id="home-wallpaper-input" accept="image/*" hidden>
+        </div>
+        <div class="home-screen-content">
+            <section class="couple-desktop-card" id="couple-desktop-card" aria-label="双人资料卡">
+                <input type="file" id="couple-card-background-input" accept="image/*" hidden>
+                <button type="button" class="couple-card-background-button" id="couple-card-background-button" aria-label="更换资料卡背景">
+                    <i class="fas fa-camera"></i><span>更换卡片背景</span>
+                </button>
+                <div class="couple-card-shade"></div>
+                <div class="couple-card-date" id="home-date"></div>
+                <div class="couple-card-avatars">
+                    <label class="couple-avatar-upload" title="上传我的头像">
+                        <input type="file" class="couple-avatar-input" data-avatar="me" accept="image/*" hidden>
+                        <span class="couple-avatar-placeholder"><i class="fas fa-user"></i></span>
+                        <img alt="我的头像" hidden>
+                    </label>
+                    <span class="couple-avatar-heart"><i class="fas fa-heart"></i></span>
+                    <label class="couple-avatar-upload" title="上传对方头像">
+                        <input type="file" class="couple-avatar-input" data-avatar="partner" accept="image/*" hidden>
+                        <span class="couple-avatar-placeholder"><i class="fas fa-user"></i></span>
+                        <img alt="对方头像" hidden>
+                    </label>
+                </div>
+                <div class="couple-card-names">
+                    <span id="home-my-name">我</span><i class="fas fa-heart"></i><span id="home-partner-name">梦角</span>
+                </div>
+                <div class="couple-card-caption">我们的桌面</div>
+            </section>
+
+            <nav class="desktop-app-grid" aria-label="桌面功能">
+                <button type="button" class="desktop-app-button" data-home-app="important">
+                    <img src="icons/icon1.jpg.jpg" alt=""><span>重要日</span>
+                </button>
+                <button type="button" class="desktop-app-button" data-home-app="mailbox">
+                    <img src="icons/icon2.jpg.jpg" alt=""><span>信箱</span>
+                </button>
+                <button type="button" class="desktop-app-button" data-home-app="moments">
+                    <img src="icons/icon3.jpg.jpg" alt=""><span>朋友圈</span>
+                </button>
+                <button type="button" class="desktop-app-button" data-home-app="chat">
+                    <img src="icons/icon4.jpg.jpg" alt=""><span>聊天</span>
+                </button>
+                <button type="button" class="desktop-app-button" data-home-app="music">
+                    <img src="icons/icon5.jpg.jpg" alt=""><span>音乐</span>
+                </button>
+                <button type="button" class="desktop-app-button" data-home-app="calendar">
+                    <img src="icons/icon6.jpg.jpg" alt=""><span>日历</span>
+                </button>
+                <button type="button" class="desktop-app-button" data-home-app="cards">
+                    <img src="icons/icon9.jpg.jpg" alt=""><span>字卡库</span>
+                </button>
+            </nav>
+        </div>
+        <div class="home-screen-footer"><span>点按图标打开功能</span><span class="home-page-indicator" aria-hidden="true"><i></i><i></i><i></i></span></div>
+    </main>
+    <main id="home-app-root" class="home-app-root" aria-live="polite"></main>
     <button id="immersive-exit-btn" onclick="toggleImmersiveMode(false)" title="退出沉浸模式">
 <i class="fas fa-expand"></i>
 </button>
@@ -197,6 +259,7 @@
                 </div>
             </div>
             <div class="header-actions">
+                <button id="home-back-btn" class="action-btn" title="返回桌面" aria-label="返回桌面"><i class="fas fa-home"></i></button>
                 <button id="session-manager-btn" class="action-btn" title="会话管理"><i class="fas fa-comments"></i></button>
                 <button id="group-chat-btn" class="action-btn" title="群聊设置"><i class="fas fa-users"></i></button>
                 <button id="daily-greeting-btn" class="action-btn" title="今日公告" onclick="reopenDailyGreeting()"><i class="fas fa-newspaper"></i></button>
@@ -443,6 +506,14 @@
                     <span id="env-inbox-badge" class="env-badge" style="display:none;"></span>
                 </button>
             </div>
+            <div class="env-interval-settings">
+                <label for="env-reply-interval-hours">对方来信间隔</label>
+                <div>
+                    <input type="number" id="env-reply-interval-hours" min="1" max="720" step="1" value="10">
+                    <span>小时</span>
+                    <button type="button" id="env-save-reply-interval">保存</button>
+                </div>
+            </div>
 
             <div id="env-outbox-section">
                 <div id="env-outbox-list"></div>
@@ -466,7 +537,7 @@
                 </div>
                 <div class="env-send-info">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--accent-color)" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                    <span id="env-reply-time-info">对方将在 10-24 小时内回信（8-12 句话）</span>
+                    <span id="env-reply-time-info">对方将在设定间隔后回信，内容从可用字卡中抽取</span>
                 </div>
                 <div style="display:flex;gap:8px;">
                     <button class="modal-btn modal-btn-secondary" id="cancel-compose" onclick="cancelEnvelopeCompose()" style="flex:1;">取消</button>
@@ -1600,11 +1671,13 @@
                 <button class="calendar-nav-btn" id="prev-month"><i class="fas fa-chevron-left"></i></button>
                 <div class="current-month-label" id="calendar-month-label">--</div>
                 <button class="calendar-nav-btn" id="next-month"><i class="fas fa-chevron-right"></i></button>
+                <button class="calendar-today-btn" id="mood-today-btn" type="button">今天</button>
             </div>
             <div class="calendar-weekdays">
                 <div>日</div><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div>
             </div>
             <div class="calendar-grid" id="calendar-grid"></div>
+            <section class="mood-today-summary" id="mood-today-summary" aria-live="polite"></section>
         </div>
     
         <div id="mood-stats-view" class="mood-view-section hidden-view">
@@ -1636,7 +1709,7 @@
 
             <div style="display:flex; align-items:center; justify-content:space-between; margin:8px 0 4px;">
                 <button class="mood-page-btn" id="mood-page-prev" onclick="switchMoodPage(-1)">&#8249;</button>
-                <span id="mood-page-indicator" style="font-size:12px; opacity:0.7;">第 1 页 · 心情</span>
+                <span id="mood-page-indicator" style="font-size:12px; opacity:0.7;">第 1 页 · 心情与随记</span>
                 <button class="mood-page-btn" id="mood-page-next" onclick="switchMoodPage(1)">&#8250;</button>
             </div>
 
@@ -1644,16 +1717,29 @@
                 <div class="mood-options-slider-wrapper">
                     <div class="mood-options-grid" id="mood-options-grid"></div>
                 </div>
+                <div class="mood-sticker-tools">
+                    <div class="mood-sticker-preview" id="mood-sticker-preview">
+                        <img id="mood-sticker-preview-image" alt="心情表情预览" hidden>
+                        <span id="mood-sticker-placeholder">也可以上传一张表情包</span>
+                    </div>
+                    <div class="mood-sticker-actions">
+                        <button type="button" class="mood-custom-add-btn" id="mood-sticker-library-btn"><i class="fas fa-images"></i> 从聊天表情包选择</button>
+                        <button type="button" class="mood-custom-add-btn" id="mood-sticker-upload-btn"><i class="fas fa-image"></i> 上传到聊天表情库</button>
+                        <button type="button" class="mood-custom-add-btn" id="mood-sticker-remove-btn" hidden><i class="fas fa-trash"></i> 移除图片</button>
+                    </div>
+                    <input type="file" id="mood-sticker-input" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+                </div>
+                <button type="button" class="mood-custom-add-btn mood-randomize-btn" id="mood-randomize-btn"><i class="fas fa-dice"></i> 随机生成这一天的心晴和字卡</button>
+                <div class="mood-input-wrapper">
+                    <label style="font-size:12px; font-weight:500;" id="mood-note-label">随记:</label>
+                    <textarea id="mood-note-input" class="mood-note-input" rows="3" placeholder="记录下今天发生的小事..."></textarea>
+                </div>
                 <button class="mood-custom-add-btn" id="mood-custom-add" onclick="openCustomMoodDialog()">
                     <i class="fas fa-plus"></i> 自定义心情
                 </button>
             </div>
 
             <div id="mood-page-2" style="display:none;">
-                <div class="mood-input-wrapper">
-                    <label style="font-size:12px; font-weight:500;" id="mood-note-label">随记:</label>
-                    <textarea id="mood-note-input" class="mood-note-input" rows="3" placeholder="记录下今天发生的小事..."></textarea>
-                </div>
                 <div style="margin-top:10px;">
                     <label style="font-size:12px; font-weight:500; display:flex; align-items:center; gap:5px; margin-bottom:6px;" id="mood-weather-label">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--accent-color)" stroke-width="2"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9z"/></svg>
@@ -1670,10 +1756,25 @@
             </div>
         </div>
 
+        <div class="mood-sticker-picker" id="mood-sticker-picker" aria-hidden="true">
+            <div class="mood-sticker-picker-card" role="dialog" aria-modal="true" aria-labelledby="mood-sticker-picker-title">
+                <div class="mood-sticker-picker-heading">
+                    <strong id="mood-sticker-picker-title">选择聊天表情包</strong>
+                    <button type="button" id="mood-sticker-picker-close" aria-label="关闭表情包选择器"><i class="fas fa-times"></i></button>
+                </div>
+                <p>这里与聊天表情库共用；上传的新图片也会加入聊天表情库。</p>
+                <div class="mood-sticker-picker-grid" id="mood-sticker-picker-grid"></div>
+                <div class="mood-sticker-picker-empty" id="mood-sticker-picker-empty" hidden>
+                    <span>聊天表情库还没有图片，先上传一张吧。</span>
+                    <button type="button" class="modal-btn modal-btn-primary" id="mood-sticker-picker-upload">上传表情包</button>
+                </div>
+            </div>
+        </div>
+
         <div id="custom-mood-dialog" style="display:none; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:var(--secondary-bg); padding:20px; border-radius:16px; width:80%; max-width:280px; z-index:2200; box-shadow:0 10px 30px rgba(0,0,0,0.3); text-align:center;">
             <h4 style="margin-bottom:12px; font-size:14px;">自定义心情</h4>
             <div style="display:flex; gap:8px; margin-bottom:10px;">
-                <input id="custom-mood-emoji" type="text" maxlength="2" placeholder="表情" style="width:60px; text-align:center; border:1px solid var(--border-color); border-radius:8px; padding:8px; font-size:20px; background:var(--primary-bg); color:var(--text-primary);">
+                <input id="custom-mood-emoji" type="text" maxlength="8" placeholder="表情" style="width:60px; text-align:center; border:1px solid var(--border-color); border-radius:8px; padding:8px; font-size:20px; background:var(--primary-bg); color:var(--text-primary);">
                 <input id="custom-mood-label" type="text" maxlength="6" placeholder="名称（最多6字）" style="flex:1; border:1px solid var(--border-color); border-radius:8px; padding:8px; font-size:13px; background:var(--primary-bg); color:var(--text-primary);">
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:center; margin-bottom:12px;">
@@ -1694,6 +1795,7 @@
                     <span id="detail-kaomoji" style="font-size:24px;"></span>
                     <span id="detail-label" style="font-weight:600;"></span>
                 </div>
+                <img id="detail-my-sticker" class="mood-detail-sticker" alt="我的心情表情" hidden>
                 <div class="day-detail-content" id="detail-text"></div>
                 <div id="detail-my-weather" style="font-size:12px;color:var(--text-secondary);margin-top:4px;display:none;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:3px"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9z"/></svg><span id="detail-my-weather-val"></span></div>
             </div>
@@ -1703,12 +1805,14 @@
                     <span id="detail-partner-kaomoji" style="font-size:24px;"></span>
                     <span id="detail-partner-label" style="font-weight:600;"></span>
                 </div>
+                <img id="detail-partner-sticker" class="mood-detail-sticker" alt="对方的心情表情" hidden>
                 <div class="day-detail-content" id="detail-partner-text"></div>
                 <div id="detail-partner-weather" style="font-size:12px;color:var(--text-secondary);margin-top:4px;display:none;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:3px"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9z"/></svg><span id="detail-partner-weather-val"></span></div>
             </div>
             <div id="detail-partner-no-record" style="display:none; border-top:1px dashed var(--border-color); padding-top:10px; margin-top:4px; font-size:13px; color:var(--text-secondary); font-style:italic; text-align:center;" id="detail-partner-no-record-msg">Ta 这天还没有留下记录</div>
             <div style="margin-top:20px; display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
                 <button class="modal-btn modal-btn-secondary" onclick="closeMoodOverlay()" style="font-size:12px; padding:6px 12px;">关闭</button>
+                <button class="modal-btn modal-btn-secondary" onclick="editMoodNoteFromDetail()" style="font-size:12px; padding:6px 12px;">写/改随记</button>
                 <button class="modal-btn modal-btn-secondary" id="delete-my-mood" onclick="deleteDailyMood(selectedDateStr,'me')" style="font-size:12px; padding:6px 12px; color:#ff6b6b; border-color:rgba(255,107,107,0.4);" data-delete-me>删除我的</button>
                 <button class="modal-btn modal-btn-secondary" id="delete-partner-mood" onclick="deleteDailyMood(selectedDateStr,'partner')" style="font-size:12px; padding:6px 12px; color:#ff6b6b; border-color:rgba(255,107,107,0.4);" data-delete-partner>删除梦角</button>
                 <button class="modal-btn modal-btn-primary" id="edit-existing-mood" style="font-size:12px; padding:6px 12px;">修改我的</button>
@@ -2087,6 +2191,64 @@
         </div>
     </div>
 
+    </div><!-- /.main-chat-area -->
+
+    <main id="home-music-screen" class="home-music-screen" aria-label="音乐">
+        <div class="home-app-toolbar home-music-toolbar">
+            <button type="button" class="home-app-back" data-home-back aria-label="返回桌面"><i class="fas fa-arrow-left"></i></button>
+            <span>音乐</span>
+            <button type="button" id="home-music-settings" aria-label="音乐设置"><i class="fas fa-cog"></i></button>
+        </div>
+        <section class="home-music-content">
+            <div class="home-music-intro">
+                <span class="home-music-eyebrow">MUSIC SPACE</span>
+                <h1>音乐</h1>
+            </div>
+            <div class="home-music-player-toggle">
+                <span>悬浮播放小框</span>
+                <button type="button" id="home-music-player-toggle" role="switch" aria-checked="true" aria-label="切换悬浮播放器"><span></span></button>
+            </div>
+            <nav class="home-music-tabs" aria-label="音乐分类">
+                <button type="button" class="active" data-music-tab="library">我的音乐库</button>
+                <button type="button" data-music-tab="playlists">歌单</button>
+                <button type="button" data-music-tab="favorites">我的收藏</button>
+                <button type="button" data-music-tab="partner-favorites">TA的收藏</button>
+                <button type="button" data-music-tab="invited">梦角邀约</button>
+            </nav>
+            <section class="home-music-library-card">
+                <div class="home-music-actions">
+                    <button type="button" id="home-music-upload"><i class="fas fa-upload"></i><span>上传音乐</span></button>
+                    <button type="button" id="home-music-add-link"><i class="fas fa-link"></i><span>链接添加</span></button>
+                    <button type="button" id="home-music-import"><i class="fas fa-file-import"></i><span>批量导入</span></button>
+                    <button type="button" id="home-music-manage"><i class="fas fa-th-large"></i><span>批量管理</span></button>
+                    <button type="button" id="home-music-clean-members"><i class="fas fa-bolt"></i><span>清理会员歌曲</span></button>
+                </div>
+                <div class="home-music-list-controls">
+                    <button type="button" id="home-music-open-playlist"><i class="fas fa-bars"></i> 播放列表</button>
+                    <button type="button" class="active" data-music-count-tab="all">全部音乐 <span id="home-music-count">0</span></button>
+                    <button type="button" data-music-count-tab="default">默认歌单 <span id="home-music-default-count">0</span></button>
+                </div>
+                <p id="home-music-current-track" class="home-music-current-track">准备播放你的音乐</p>
+                <div id="home-music-empty" class="home-music-empty">
+                    <strong>还没有音乐</strong>
+                    <span>上传本地音乐或添加可直接播放的音频链接，建立你们的音乐空间。</span>
+                </div>
+                <div id="home-music-inline-list" class="home-music-inline-list"></div>
+                <button type="button" id="home-music-batch-delete" class="home-music-batch-delete" hidden>删除选中的歌曲</button>
+            </section>
+            <section class="home-music-data-card">
+                <div class="home-music-data-heading"><strong>音乐 · 数据管理</strong><span id="home-music-data-summary">本机歌单</span></div>
+                <div class="home-music-data-actions">
+                    <button type="button" id="home-music-export">导出数据</button>
+                    <button type="button" id="home-music-import-data">导入数据</button>
+                    <button type="button" id="home-music-clear">清空数据</button>
+                </div>
+            </section>
+            <p class="home-music-hint">本地歌曲只保存在当前设备；分享链接需为可直接播放的音频地址，平台分享页不一定能播放。</p>
+            <input type="file" id="home-music-file-input" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac" multiple hidden>
+            <input type="file" id="home-music-import-input" accept=".json,application/json" hidden>
+        </section>
+    </main>
     <div class="player-container" id="player">
         <div class="mini-view" id="mini-view" title="点击展开">
             <div class="vinyl-record" id="vinyl-record-visual">
@@ -2215,15 +2377,98 @@
 </div>
 
 <div id="dg-editor-modal" style="display:none;"></div>
+<div class="modal" id="home-moments-modal">
+    <div class="modal-content home-moments-content">
+        <div class="home-moments-cover" id="home-moments-cover">
+            <input type="file" id="home-moments-cover-input" accept="image/*" hidden>
+            <button type="button" class="home-moments-cover-change" id="home-moments-cover-change">
+                <i class="fas fa-camera"></i> 更换背景
+            </button>
+            <div class="home-moments-profile">
+                <span id="home-moments-profile-name">我</span>
+                <div class="home-moments-avatar" id="home-moments-avatar">
+                    <i class="fas fa-user"></i>
+                </div>
+            </div>
+        </div>
+        <div class="home-moments-toolbar">
+            <label>对方发动态间隔
+                <select id="home-moments-interval">
+                    <option value="1">1 小时</option>
+                    <option value="6">6 小时</option>
+                    <option value="12">12 小时</option>
+                    <option value="24">24 小时</option>
+                    <option value="72">3 天</option>
+                </select>
+            </label>
+            <button type="button" id="home-moments-compose-toggle"><i class="fas fa-plus"></i> 发布</button>
+        </div>
+        <form id="home-moments-compose" class="home-moments-compose" hidden>
+            <textarea id="home-moments-text" maxlength="500" placeholder="记录此刻的心情…" required></textarea>
+            <div class="home-moments-compose-actions">
+                <label class="home-moments-image-button"><i class="fas fa-image"></i> 添加图片
+                    <input type="file" id="home-moments-image-input" accept="image/*" hidden>
+                </label>
+                <span id="home-moments-image-name"></span>
+                <button type="submit">发表</button>
+            </div>
+        </form>
+        <div id="home-moments-feed" class="home-moments-feed" aria-live="polite">
+            <div class="home-moments-loading">正在加载动态…</div>
+        </div>
+    </div>
+</div>
+    <div class="modal" id="mochi-card-library-modal">
+        <div class="modal-content mochi-card-library-content">
+            <nav class="mochi-card-app-tabs" aria-label="字卡功能">
+                <button type="button" class="active" data-mochi-view="library">字卡库</button>
+                <button type="button" data-mochi-view="settings">回复设置</button>
+            </nav>
+            <section id="mochi-card-library-view" class="mochi-card-view">
+                <div id="mochi-card-categories" class="mochi-card-categories"></div>
+                <div class="mochi-card-filters">
+                    <input type="search" id="mochi-card-search" placeholder="搜索字卡内容或分组" autocomplete="off">
+                    <select id="mochi-card-group-filter" aria-label="筛选分组">
+                        <option value="">全部分组</option>
+                    </select>
+                    <span id="mochi-card-count"></span>
+                </div>
+                <div id="mochi-card-list" class="mochi-card-list" aria-live="polite"></div>
+                <div class="mochi-card-list-footer">
+                    <button type="button" id="mochi-card-more" hidden>显示更多</button>
+                    <button type="button" id="mochi-card-add">新增自定义字卡</button>
+                    <button type="button" id="mochi-card-export">导出我的字卡</button>
+                </div>
+            </section>
+            <section id="mochi-reply-settings-view" class="mochi-card-view" hidden>
+                <nav id="mochi-reply-setting-categories" class="mochi-card-categories" aria-label="回复设置分类"></nav>
+                <div id="mochi-reply-settings-content" class="mochi-reply-settings-content"></div>
+            </section>
+            <section id="mochi-card-editor" class="mochi-card-editor" hidden>
+                <h3 id="mochi-card-editor-title">编辑字卡</h3>
+                <textarea id="mochi-card-editor-text" maxlength="2000" rows="6"></textarea>
+                <div class="mochi-card-editor-actions">
+                    <button type="button" id="mochi-card-editor-cancel">取消</button>
+                    <button type="button" id="mochi-card-editor-save">保存</button>
+                </div>
+            </section>
+            <p class="mochi-card-attribution">仅供年满 18 岁者本人本机私人使用。字卡来源：Mochi 字卡传讯，作者言序；小红书账号 @言序（1842523578）。请勿公开部署或分享含原字卡的版本；<a href="licenses/mochi/LICENSE" target="_blank" rel="noopener">查看许可</a>。</p>
+        </div>
+    </div>
     <!-- == 核心层 == -->
     <script src="js/config.js"></script>
+    <script src="js/mochi/default-cards-data.js"></script>
+    <script src="js/mochi/dict-ext-data.js"></script>
+    <script src="js/mochi/mood-followup-data.js"></script>
+    <script src="js/mochi/ta-mood-data.js"></script>
+    <script src="js/mochi/checkin-cards.js"></script>
     <script src="js/utils.js"></script>
     <script src="js/backup-engine.js"></script>
     <script src="js/state.js"></script>
     <script src="js/core.js"></script>
 
     <!-- == 功能模块 == -->
-    <script src="js/features/mood.js"></script>
+    <script src="js/features/mood.js?v=20261214-mood-entry-8"></script>
     <script src="js/features/envelope.js"></script>
     <script src="js/features/reply-library.js"></script>
     <script src="js/features/theme-editor.js"></script>
@@ -2235,7 +2480,9 @@
     <script src="js/features.js"></script> 
     <script src="js/data.js"></script>
     <script src="js/onboarding.js"></script> 
-    <script src="js/listeners.js"></script>
-    <script src="js/app.js"></script>
+    <script src="js/listeners.js?v=20261214-music-library-10"></script>
+    <script src="js/mochi-card-library.js?v=20261214-music-library-1"></script>
+    <script src="js/home-screen.js?v=20261214-music-library-10"></script>
+    <script src="js/app.js?v=20261214-music-library-10"></script>
 </body>
 </html>

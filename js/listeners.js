@@ -1,23 +1,26 @@
 function setupEventListeners() {
-    try {
-        initCoreListeners();
-        initModalListeners();
-        initChatActionListeners();
-        initHeaderAndSettingsListeners();
-        initDataManagementListeners();
-        initNewFeatureListeners();
-        setupTutorialListeners();
-        initMoodListeners();
-        initDecisionModule(); 
-        initAnniversaryModule(); 
-        initThemeEditor(); 
-        initThemeSchemes();
-        
-        initComboMenu(); 
-        
-    } catch (e) {
-        console.error("事件绑定过程中发生错误:", e);
-    }
+    const initializers = [
+        ['core', initCoreListeners],
+        ['modal', initModalListeners],
+        ['chat actions', initChatActionListeners],
+        ['header/settings', initHeaderAndSettingsListeners],
+        ['data management', initDataManagementListeners],
+        ['new features', initNewFeatureListeners],
+        ['tutorial', setupTutorialListeners],
+        ['mood journal', initMoodListeners],
+        ['decision module', initDecisionModule],
+        ['anniversary module', initAnniversaryModule],
+        ['theme editor', initThemeEditor],
+        ['theme schemes', initThemeSchemes],
+        ['combo menu', initComboMenu]
+    ];
+    initializers.forEach(([name, initialize]) => {
+        try {
+            initialize();
+        } catch (error) {
+            console.error(`初始化 ${name} 事件失败:`, error);
+        }
+    });
 }
 
 function initChatActionListeners() {
@@ -1304,6 +1307,17 @@ autoSendSlider.addEventListener('change', () => {
 
 
         function initNewFeatureListeners() {
+            let musicPlayerInitialization = null;
+            window.initMusicPlayer = () => {
+                if (!musicPlayerInitialization) {
+                    musicPlayerInitialization = initializeMusicPlayerCore().catch(error => {
+                        musicPlayerInitialization = null;
+                        throw error;
+                    });
+                }
+                return musicPlayerInitialization;
+            };
+
             const flEntry = document.getElementById('fortune-lenormand-function');
             if (flEntry) {
                 flEntry.addEventListener('click', () => {
@@ -1531,7 +1545,7 @@ if (sessionId === currentSessionId) {
             }
         });
 
-        const initMusicPlayer = async () => {
+        async function initializeMusicPlayerCore() {
     const latestSystemSongs = [
   {
     "title": "ANSWER",
@@ -2290,6 +2304,60 @@ if (sessionId === currentSessionId) {
   }
 ];
 
+    async function readMusicStorageItem(key) {
+        if (typeof localforage !== 'undefined') {
+            try {
+                const value = await localforage.getItem(key);
+                if (value !== null && value !== undefined) return value;
+            } catch (error) {
+                console.warn('[music] IndexedDB 读取失败，尝试本地存储:', error);
+            }
+        }
+
+        const storedValue = safeGetItem(key);
+        if (storedValue === null) return null;
+        try {
+            return JSON.parse(storedValue);
+        } catch {
+            return storedValue;
+        }
+    }
+
+    async function writeMusicStorageItem(key, value) {
+        if (typeof localforage !== 'undefined') {
+            try {
+                await localforage.setItem(key, value);
+                return;
+            } catch (error) {
+                console.warn('[music] IndexedDB 写入失败，尝试本地存储:', error);
+            }
+        }
+
+        try {
+            localStorage.setItem(key, JSON.stringify(value));
+        } catch (error) {
+            console.error('[music] 本地存储写入失败:', error);
+            throw error;
+        }
+    }
+
+    async function removeMusicStorageItem(key) {
+        if (typeof localforage !== 'undefined') {
+            try {
+                await localforage.removeItem(key);
+            } catch (error) {
+                console.warn('[music] IndexedDB 删除失败，尝试本地存储:', error);
+            }
+        }
+
+        try {
+            localStorage.removeItem(key);
+        } catch (error) {
+            console.error('[music] 本地存储删除失败:', error);
+            throw error;
+        }
+    }
+
     const uploadCoverBtn = document.getElementById('upload-cover-btn');
     const coverInput = document.getElementById('cover-input');
     const vinylRecord = document.getElementById('vinyl-record-visual');
@@ -2310,16 +2378,23 @@ if (sessionId === currentSessionId) {
         }
     };
 
-const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
-
-    localforage.getItem(APP_PREFIX + 'playerCover').then(cover => { if(cover) applyPlayerCover(cover); });
+    readMusicStorageItem(APP_PREFIX + 'playerCover').then(cover => { if(cover) applyPlayerCover(cover); }).catch(error => {
+        console.error('[music] 加载播放器封面失败:', error);
+    });
+    const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
     if (savedCover) applyPlayerCover(savedCover);
 
-    uploadCoverBtn.addEventListener('click', (e) => {
+    uploadCoverBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
         if (vinylRecord.classList.contains('has-cover')) {
             if (confirm('想要重置回默认的【主题色黑胶】样式吗？\n\n• 点击【确定】恢复默认\n• 点击【取消】选择新图片')) {
-                localforage.removeItem(APP_PREFIX + 'playerCover');
+                try {
+                    await removeMusicStorageItem(APP_PREFIX + 'playerCover');
+                } catch (error) {
+                    showNotification('恢复默认封面失败，请检查浏览器存储权限', 'error');
+                    console.error('[music] 删除播放器封面失败:', error);
+                    return;
+                }
                 applyPlayerCover(null);
                 showNotification('已恢复默认黑胶样式', 'success');
                 return;
@@ -2335,9 +2410,9 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
             showNotification('图片太大了，请上传 2MB 以内的图片', 'error');
             return;
         }
-        cropImageToSquare(file, 200).then(base64Data => {
+        cropImageToSquare(file, 200).then(async base64Data => {
             try {
-                localforage.setItem(APP_PREFIX + 'playerCover', base64Data);
+                await writeMusicStorageItem(APP_PREFIX + 'playerCover', base64Data);
                 applyPlayerCover(base64Data);
                 showNotification('专辑封面设置成功！', 'success');
             } catch (err) {
@@ -2352,18 +2427,18 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
 
     let songs = [];
     try {
-        const savedSongs = await localforage.getItem(APP_PREFIX + 'customSongs');
-        if (savedSongs && Array.isArray(savedSongs) && savedSongs.length > 0) {
+        const savedSongs = await readMusicStorageItem(APP_PREFIX + 'customSongs');
+        if (Array.isArray(savedSongs)) {
             songs = savedSongs;
         } else if (savedSongs && typeof savedSongs === 'string') {
             songs = JSON.parse(savedSongs);
-            await localforage.setItem(APP_PREFIX + 'customSongs', songs);
+            await writeMusicStorageItem(APP_PREFIX + 'customSongs', songs);
         } else {
             const legacyStr = safeGetItem(APP_PREFIX + 'customSongs');
             if (legacyStr) {
                 try {
                     songs = JSON.parse(legacyStr);
-                    await localforage.setItem(APP_PREFIX + 'customSongs', songs);
+                    await writeMusicStorageItem(APP_PREFIX + 'customSongs', songs);
                     safeRemoveItem(APP_PREFIX + 'customSongs');
                 } catch(e) {
                     songs = [...latestSystemSongs];
@@ -2376,6 +2451,13 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
         console.error('加载歌单失败，使用默认歌单', e);
         songs = [...latestSystemSongs];
     }
+    songs = Array.isArray(songs) ? songs.filter(song => song && typeof song === 'object').map(song => ({
+        ...song,
+        title: String(song.title || '未命名歌曲'),
+        sub: String(song.sub || '未知艺术家'),
+        url: typeof song.url === 'string' ? song.url : '',
+        isFavorite: Boolean(song.isFavorite)
+    })) : [...latestSystemSongs];
 
     const player = document.getElementById('player');
     const miniView = document.getElementById('mini-view');
@@ -2398,17 +2480,59 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
     let editModeIndex = -1;
     let searchTerm = '';
     let isSearchVisible = false;
+    let showFavoritesOnly = false;
+    let activeMusicTab = 'library';
+    let batchManageMode = false;
+    let selectedSongIndexes = new Set();
+    const homeMusicFileInput = document.getElementById('home-music-file-input');
+    const homeMusicImportInput = document.getElementById('home-music-import-input');
+    const runtimeSongUrls = new WeakMap();
 
-    function loadSong(index) {
-        if (songs.length === 0) return;
+    let loadedSong = null;
+    audio.preload = 'none';
+
+    function loadSong(index, deferAudioLoad = false) {
+        if (songs.length === 0) {
+            loadedSong = null;
+            document.getElementById('music-title').innerText = '暂无歌曲';
+            document.getElementById('music-subtitle').innerText = '添加音乐开始播放';
+            const homeTrackLabel = document.getElementById('home-music-current-track');
+            if (homeTrackLabel) homeTrackLabel.textContent = '播放列表为空，添加音乐开始播放';
+            audio.removeAttribute('src');
+            audio.load();
+            updatePlaylistHighlight();
+            return;
+        }
         if (index >= songs.length) index = 0;
         if (index < 0) index = songs.length - 1;
 
         const song = songs[index];
         document.getElementById('music-title').innerText = song.title;
         document.getElementById('music-subtitle').innerText = song.sub;
-        
-        if (song.url) audio.src = song.url;
+        const homeTrackLabel = document.getElementById('home-music-current-track');
+        if (homeTrackLabel) homeTrackLabel.textContent = `${song.title} · ${song.sub}`;
+        if (deferAudioLoad) {
+            loadedSong = null;
+            audio.pause();
+            audio.removeAttribute('src');
+            audio.load();
+            updatePlaylistHighlight();
+            return;
+        }
+        if (song.fileBlob instanceof Blob) {
+            let runtimeUrl = runtimeSongUrls.get(song);
+            if (!runtimeUrl) {
+                runtimeUrl = URL.createObjectURL(song.fileBlob);
+                runtimeSongUrls.set(song, runtimeUrl);
+            }
+            audio.src = runtimeUrl;
+        } else if (song.url) {
+            audio.src = song.url;
+        } else {
+            audio.removeAttribute('src');
+            audio.load();
+        }
+        loadedSong = song.url || song.fileBlob instanceof Blob ? song : null;
         updatePlaylistHighlight();
     }
 
@@ -2424,6 +2548,7 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
             document.getElementById('icon-pause').style.display = 'none';
             player.classList.remove('playing');
         } else {
+            if (loadedSong !== songs[currentIndex]) loadSong(currentIndex);
             const playPromise = audio.play();
             if (playPromise !== undefined) {
                 playPromise.then(_ => {
@@ -2456,11 +2581,13 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
     }
 
     function savePlaylist() {
-        localforage.setItem(APP_PREFIX + 'customSongs', songs).catch(e => {
+        const savePromise = writeMusicStorageItem(APP_PREFIX + 'customSongs', songs).then(() => true).catch(e => {
             console.error('歌单保存失败', e);
             showNotification('歌单保存失败，存储空间可能已满', 'error');
+            return false;
         });
         renderPlaylist();
+        return savePromise;
     }
 
     function openEditModal(index) {
@@ -2485,14 +2612,36 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
         showModal(addSongModal);
     }
 
+    function renderHomeMusicSummary() {
+        const total = document.getElementById('home-music-count');
+        const defaultCount = document.getElementById('home-music-default-count');
+        const empty = document.getElementById('home-music-empty');
+        const inlineList = document.getElementById('home-music-inline-list');
+        const summary = document.getElementById('home-music-data-summary');
+        if (total) total.textContent = String(songs.length);
+        if (defaultCount) defaultCount.textContent = String(songs.filter(song => !song.isCustom).length);
+        if (empty) empty.hidden = songs.length > 0;
+        if (inlineList) inlineList.hidden = songs.length === 0;
+        if (summary) summary.textContent = `${songs.length} 首 · 本机歌单`;
+    }
+
+    function updateMusicBatchDeleteButton() {
+        const button = document.getElementById('home-music-batch-delete');
+        if (!button) return;
+        button.hidden = !batchManageMode;
+        button.textContent = `删除选中的歌曲 (${selectedSongIndexes.size})`;
+    }
+
     function renderPlaylist() {
         playlist.innerHTML = '';
+        renderHomeMusicSummary();
 
         const header = document.createElement('div');
         header.className = 'playlist-header';
         header.innerHTML = `
     <div class="pl-header-title">˙°ʚᕱ⑅ᕱɞ°˙</div>
     <div class="pl-header-actions">
+        <button class="pl-icon-btn ${showFavoritesOnly ? 'active' : ''}" id="pl-favorites-toggle" title="只看收藏"><i class="fas fa-heart"></i></button>
         <button class="pl-icon-btn" id="pl-manage-btn" title="歌单管理"><i class="fas fa-folder-open"></i></button>
         <button class="pl-icon-btn ${isSearchVisible ? 'active' : ''}" id="pl-search-toggle" title="搜索"><i class="fas fa-search"></i></button>
         <button class="pl-icon-btn" id="pl-add-btn" title="添加歌曲"><i class="fas fa-plus"></i></button>
@@ -2522,7 +2671,15 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
         playlist.appendChild(contentDiv);
 
         renderListContent(contentDiv);
+        const inlineList = document.getElementById('home-music-inline-list');
+        if (inlineList) renderListContent(inlineList);
 
+        header.querySelector('#pl-favorites-toggle').addEventListener('click', event => {
+            event.stopPropagation();
+            showFavoritesOnly = !showFavoritesOnly;
+            event.currentTarget.classList.toggle('active', showFavoritesOnly);
+            renderListContent(contentDiv);
+        });
         header.querySelector('#pl-add-btn').addEventListener('click', (e) => {
             e.stopPropagation();
             openAddModal();
@@ -2561,11 +2718,15 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
 
             if (plOptExportBtn) plOptExportBtn.onclick = () => {
                 closeOpt();
-                if (songs.length === 0) {
-                    showNotification('歌单为空，无法导出', 'warning');
+                const exportableSongs = songs.filter(song => !song.fileBlob && song.url);
+                if (exportableSongs.length === 0) {
+                    showNotification(songs.length ? '本地音频文件无法打包导出，请改用音频链接歌曲' : '歌单为空，无法导出', 'warning');
                     return;
                 }
-                const dataStr = JSON.stringify(songs, null, 2);
+                if (exportableSongs.length !== songs.length) {
+                    showNotification('导出文件仅包含音频链接歌曲；本地音频文件需在当前设备重新选择', 'info');
+                }
+                const dataStr = JSON.stringify(exportableSongs, null, 2);
                 const blob = new Blob([dataStr], { type: 'application/json' });
                 const url = URL.createObjectURL(blob);
                 const link = document.createElement('a');
@@ -2592,13 +2753,30 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
                 try {
                     const importedSongs = JSON.parse(ev.target.result);
                     if (!Array.isArray(importedSongs)) throw new Error('格式错误');
+                    const validSongs = importedSongs.filter(song =>
+                        song && typeof song === 'object' && typeof song.url === 'string' && song.url.trim()
+                    ).map(song => ({
+                        title: String(song.title || '未命名歌曲'),
+                        sub: String(song.sub || '未知艺术家'),
+                        url: song.url.trim(),
+                        isCustom: Boolean(song.isCustom),
+                        isFavorite: Boolean(song.isFavorite),
+                        partnerFavorite: Boolean(song.partnerFavorite),
+                        isInvited: Boolean(song.isInvited),
+                        isMemberSong: Boolean(song.isMemberSong),
+                        source: song.source
+                    }));
+                    if (validSongs.length !== importedSongs.length) {
+                        showNotification('无法导入没有有效音频链接的项目', 'warning');
+                    }
+                    if (!validSongs.length) return;
                     
-                    if (confirm(`检测到 ${importedSongs.length} 首歌曲。\n点击【确定】覆盖当前歌单\n点击【取消】追加到当前歌单末尾`)) {
-                        songs = importedSongs;
+                    if (confirm(`检测到 ${validSongs.length} 首歌曲。\n点击【确定】覆盖当前歌单\n点击【取消】追加到当前歌单末尾`)) {
+                        songs = validSongs;
                         showNotification('歌单已覆盖', 'success');
                     } else {
-                        songs = [...songs, ...importedSongs];
-                        showNotification(`已追加 ${importedSongs.length} 首歌曲`, 'success');
+                        songs = [...songs, ...validSongs];
+                        showNotification(`已追加 ${validSongs.length} 首歌曲`, 'success');
                     }
                     
                     savePlaylist();
@@ -2629,11 +2807,28 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
         container.innerHTML = '';
         
         const filteredSongs = songs.map((s, i) => ({...s, originalIndex: i}))
+                                   .filter(s => {
+                                       if (activeMusicTab === 'favorites') return s.isFavorite;
+                                       if (activeMusicTab === 'partner-favorites') return s.partnerFavorite;
+                                       if (activeMusicTab === 'invited') return s.isInvited;
+                                       return true;
+                                   })
+                                   .filter(s => !showFavoritesOnly || s.isFavorite)
                                    .filter(s => s.title.toLowerCase().includes(searchTerm) || 
                                                 s.sub.toLowerCase().includes(searchTerm));
 
         if (filteredSongs.length === 0) {
-            container.innerHTML = `<div class="empty-search-result">未找到 "${searchTerm}" 相关歌曲</div>`;
+            const safeSearchTerm = searchTerm.replace(/[&<>"']/g, char => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            })[char]);
+            const emptyMessage = activeMusicTab === 'partner-favorites'
+                ? 'TA还没有收藏歌曲'
+                : activeMusicTab === 'invited'
+                    ? '还没有梦角邀约歌曲'
+                    : showFavoritesOnly || activeMusicTab === 'favorites'
+                ? '还没有收藏歌曲'
+                : songs.length ? `未找到 "${safeSearchTerm}" 相关歌曲` : '播放列表为空，点击添加按钮加入音乐';
+            container.innerHTML = `<div class="empty-search-result">${emptyMessage}</div>`;
             return;
         }
 
@@ -2645,9 +2840,13 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
             if (realIndex === currentIndex) div.classList.add('playing');
 
             const highlightText = (text, term) => {
-                if (!term) return text;
-                const regex = new RegExp(`(${term})`, 'gi');
-                return text.replace(regex, '<span class="highlight">$1</span>');
+                const safeText = String(text).replace(/[&<>"']/g, char => ({
+                    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+                })[char]);
+                if (!term) return safeText;
+                const safeTerm = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const regex = new RegExp(`(${safeTerm})`, 'gi');
+                return safeText.replace(regex, '<span class="highlight">$1</span>');
             };
 
             const displayTitle = highlightText(song.title, searchTerm);
@@ -2659,12 +2858,42 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
                     <div class="song-sub-row">${displaySub}</div>
                 </div>
                 <div class="item-actions">
-                    ${song.isCustom ? '<span class="custom-tag" title="自定义歌曲"></span>' : ''}
+                    ${batchManageMode ? `<input type="checkbox" class="music-batch-select" aria-label="选择《${song.title}》" ${selectedSongIndexes.has(realIndex) ? 'checked' : ''}>` : ''}
+                    <button type="button" class="action-icon-btn favorite ${song.isFavorite ? 'is-favorite' : ''}" title="${song.isFavorite ? '取消收藏' : '收藏'}" aria-label="${song.isFavorite ? '取消收藏' : '收藏'}">♥</button>
+                    <button type="button" class="action-icon-btn partner-favorite ${song.partnerFavorite ? 'is-favorite' : ''}" title="${song.partnerFavorite ? '取消TA的收藏标记' : '标记为TA的收藏'}" aria-label="${song.partnerFavorite ? '取消TA的收藏标记' : '标记为TA的收藏'}">♡</button>
+                    <button type="button" class="action-icon-btn invite-song ${song.isInvited ? 'is-favorite' : ''}" title="${song.isInvited ? '取消邀约标记' : '标记为梦角邀约'}" aria-label="${song.isInvited ? '取消邀约标记' : '标记为梦角邀约'}"><i class="fas fa-paper-plane"></i></button>
+                    ${song.isCustom && !song.fileBlob ? '<span class="custom-tag" title="自定义歌曲"></span>' : ''}
                     <span class="action-icon-btn delete" title="移除">&times;</span>
                 </div>
             `;
 
-            if (song.isCustom) {
+            div.querySelector('.favorite').addEventListener('click', event => {
+                event.stopPropagation();
+                songs[realIndex].isFavorite = !songs[realIndex].isFavorite;
+                savePlaylist();
+            });
+            div.querySelector('.partner-favorite').addEventListener('click', event => {
+                event.stopPropagation();
+                songs[realIndex].partnerFavorite = !songs[realIndex].partnerFavorite;
+                savePlaylist();
+            });
+            div.querySelector('.invite-song').addEventListener('click', event => {
+                event.stopPropagation();
+                songs[realIndex].isInvited = !songs[realIndex].isInvited;
+                savePlaylist();
+                showNotification(songs[realIndex].isInvited ? '已加入梦角邀约列表' : '已从梦角邀约列表移除', 'success');
+            });
+            const batchSelect = div.querySelector('.music-batch-select');
+            if (batchSelect) {
+                batchSelect.addEventListener('click', event => event.stopPropagation());
+                batchSelect.addEventListener('change', event => {
+                    if (event.target.checked) selectedSongIndexes.add(realIndex);
+                    else selectedSongIndexes.delete(realIndex);
+                    updateMusicBatchDeleteButton();
+                });
+            }
+
+            if (song.isCustom && !song.fileBlob) {
                 div.querySelector('.custom-tag').addEventListener('click', (e) => {
                     e.stopPropagation();
                     openEditModal(realIndex);
@@ -2674,6 +2903,8 @@ const savedCover = safeGetItem(APP_PREFIX + 'playerCover');
             div.querySelector('.delete').addEventListener('click', (e) => {
                 e.stopPropagation();
                 if (confirm(`确定移除《${song.title}》吗？`)) {
+                    const runtimeUrl = runtimeSongUrls.get(songs[realIndex]);
+                    if (runtimeUrl) URL.revokeObjectURL(runtimeUrl);
                     songs.splice(realIndex, 1);
                     savePlaylist();
                     
@@ -2826,6 +3057,9 @@ playlist.style.top = (rect.top + (player.classList.contains('collapsed') ? 65 : 
         if (duration) document.getElementById('progress-bar').style.width = `${(currentTime / duration) * 100}%`;
     });
     audio.addEventListener('ended', nextSong);
+    audio.addEventListener('error', () => {
+        if (audio.currentSrc) showNotification('这首歌无法播放，请检查音频文件或链接', 'warning');
+    });
 
     const _mode_btnEl = document.getElementById('mode-btn');
     if (_mode_btnEl) _mode_btnEl.addEventListener('click', () => {
@@ -2848,20 +3082,242 @@ playlist.style.top = (rect.top + (player.classList.contains('collapsed') ? 65 : 
         playlist.classList.toggle('active');
     });
 
+    document.getElementById('home-music-upload').addEventListener('click', () => homeMusicFileInput.click());
+    document.getElementById('home-music-add-link').addEventListener('click', openAddModal);
+    document.getElementById('home-music-open-playlist').addEventListener('click', () => {
+        if (!playlist.classList.contains('active')) listBtn.click();
+    });
+    const playerToggle = document.getElementById('home-music-player-toggle');
+    if (playerToggle) {
+        playerToggle.setAttribute('aria-checked', String(Boolean(settings.musicPlayerEnabled)));
+        playerToggle.addEventListener('click', () => {
+            settings.musicPlayerEnabled = !settings.musicPlayerEnabled;
+            playerToggle.setAttribute('aria-checked', String(settings.musicPlayerEnabled));
+            player.classList.toggle('visible', settings.musicPlayerEnabled);
+            if (typeof throttledSaveData === 'function') throttledSaveData();
+        });
+    }
+
+    document.querySelectorAll('[data-music-tab]').forEach(button => {
+        button.addEventListener('click', () => {
+            activeMusicTab = button.dataset.musicTab;
+            document.querySelectorAll('[data-music-tab]').forEach(tab => tab.classList.toggle('active', tab === button));
+            showFavoritesOnly = false;
+            renderPlaylist();
+        });
+    });
+
+    document.querySelectorAll('[data-music-count-tab]').forEach(button => {
+        button.addEventListener('click', () => {
+            document.querySelectorAll('[data-music-count-tab]').forEach(tab => tab.classList.toggle('active', tab === button));
+            activeMusicTab = button.dataset.musicCountTab === 'default' ? 'playlists' : 'library';
+            document.querySelectorAll('[data-music-tab]').forEach(tab => tab.classList.toggle('active', tab.dataset.musicTab === activeMusicTab));
+            showFavoritesOnly = false;
+            renderPlaylist();
+        });
+    });
+
+    const manageMusicButton = document.getElementById('home-music-manage');
+    manageMusicButton?.addEventListener('click', () => {
+        batchManageMode = !batchManageMode;
+        selectedSongIndexes.clear();
+        manageMusicButton.querySelector('span').textContent = batchManageMode ? '取消管理' : '批量管理';
+        updateMusicBatchDeleteButton();
+        renderPlaylist();
+    });
+
+    document.getElementById('home-music-batch-delete')?.addEventListener('click', async () => {
+        if (!selectedSongIndexes.size) {
+            showNotification('请先勾选要删除的歌曲', 'info');
+            return;
+        }
+        if (!confirm(`确定删除选中的 ${selectedSongIndexes.size} 首歌曲吗？`)) return;
+        const currentSong = songs[currentIndex];
+        songs = songs.filter((song, index) => !selectedSongIndexes.has(index));
+        selectedSongIndexes.clear();
+        currentIndex = Math.max(0, songs.indexOf(currentSong));
+        if (!songs.length) {
+            audio.pause();
+            isPlaying = false;
+            player.classList.remove('playing');
+            document.getElementById('icon-play').style.display = 'block';
+            document.getElementById('icon-pause').style.display = 'none';
+        }
+        loadSong(currentIndex);
+        batchManageMode = false;
+        if (manageMusicButton) manageMusicButton.querySelector('span').textContent = '批量管理';
+        await savePlaylist();
+        updateMusicBatchDeleteButton();
+        showNotification('选中的歌曲已删除', 'success');
+    });
+
+    document.getElementById('home-music-clean-members')?.addEventListener('click', async () => {
+        const memberSongs = songs.filter(song => song.isMemberSong || song.source === 'member');
+        if (!memberSongs.length) {
+            showNotification('没有可清理的会员歌曲', 'info');
+            return;
+        }
+        if (!confirm(`将清理 ${memberSongs.length} 首会员歌曲，其他歌曲不会受影响。继续吗？`)) return;
+        const currentSong = songs[currentIndex];
+        songs = songs.filter(song => !song.isMemberSong && song.source !== 'member');
+        currentIndex = Math.max(0, songs.indexOf(currentSong));
+        loadSong(currentIndex);
+        await savePlaylist();
+        showNotification(`已清理 ${memberSongs.length} 首会员歌曲`, 'success');
+    });
+
+    const openMusicImport = () => {
+        const importInput = playlist.querySelector('#pl-import-input');
+        if (importInput) importInput.click();
+        else homeMusicImportInput?.click();
+    };
+    document.getElementById('home-music-import')?.addEventListener('click', openMusicImport);
+    document.getElementById('home-music-import-data')?.addEventListener('click', openMusicImport);
+    homeMusicImportInput?.addEventListener('change', event => {
+        const file = event.target.files && event.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onerror = () => showNotification('读取导入文件失败', 'error');
+        reader.onload = async () => {
+            try {
+                const imported = JSON.parse(String(reader.result || ''));
+                const sourceSongs = Array.isArray(imported) ? imported : imported.songs;
+                if (!Array.isArray(sourceSongs)) throw new Error('文件中没有歌单数组');
+                const validSongs = sourceSongs.filter(song =>
+                    song && typeof song === 'object' && typeof song.url === 'string' && song.url.trim()
+                ).map(song => ({
+                    title: String(song.title || '未命名歌曲'),
+                    sub: String(song.sub || '未知艺术家'),
+                    url: song.url.trim(),
+                    isCustom: true,
+                    isFavorite: Boolean(song.isFavorite),
+                    partnerFavorite: Boolean(song.partnerFavorite),
+                    isInvited: Boolean(song.isInvited),
+                    isMemberSong: Boolean(song.isMemberSong),
+                    source: song.source
+                }));
+                if (!validSongs.length) throw new Error('文件中没有可播放的音频链接');
+                if (confirm(`发现 ${validSongs.length} 首歌曲。\n确定：覆盖当前歌单\n取消：追加到当前歌单`)) {
+                    songs = validSongs;
+                } else {
+                    songs = [...songs, ...validSongs];
+                }
+                currentIndex = 0;
+                loadSong(currentIndex);
+                await savePlaylist();
+                showNotification(`已导入 ${validSongs.length} 首歌曲`, 'success');
+            } catch (error) {
+                console.error('[music] 批量导入失败:', error);
+                showNotification(`导入失败：${error.message || '文件格式不正确'}`, 'error');
+            } finally {
+                event.target.value = '';
+            }
+        };
+        reader.readAsText(file);
+    });
+
+    document.getElementById('home-music-export')?.addEventListener('click', () => {
+        const exportableSongs = songs.filter(song => !song.fileBlob && song.url).map(song => ({
+            title: song.title,
+            sub: song.sub,
+            url: song.url,
+            isCustom: song.isCustom,
+            isFavorite: song.isFavorite,
+            partnerFavorite: song.partnerFavorite,
+            isInvited: song.isInvited
+        }));
+        if (!exportableSongs.length) {
+            showNotification('没有可导出的音频链接歌曲；本地音乐不能打包导出', 'info');
+            return;
+        }
+        const blob = new Blob([JSON.stringify({ songs: exportableSongs }, null, 2)], { type: 'application/json' });
+        const downloadUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = downloadUrl;
+        link.download = `music-library-${new Date().toISOString().slice(0, 10)}.json`;
+        link.click();
+        URL.revokeObjectURL(downloadUrl);
+        showNotification('音乐数据已导出', 'success');
+    });
+
+    document.getElementById('home-music-clear')?.addEventListener('click', async () => {
+        if (!songs.length) {
+            showNotification('音乐库已经是空的', 'info');
+            return;
+        }
+        if (!confirm(`确定清空音乐库中的 ${songs.length} 首歌曲吗？此操作无法撤销。`)) return;
+        songs.forEach(song => {
+            const runtimeUrl = runtimeSongUrls.get(song);
+            if (runtimeUrl) URL.revokeObjectURL(runtimeUrl);
+        });
+        songs = [];
+        selectedSongIndexes.clear();
+        currentIndex = 0;
+        audio.pause();
+        isPlaying = false;
+        player.classList.remove('playing');
+        document.getElementById('icon-play').style.display = 'block';
+        document.getElementById('icon-pause').style.display = 'none';
+        loadSong(0);
+        await savePlaylist();
+        updateMusicBatchDeleteButton();
+        showNotification('音乐库已清空', 'success');
+    });
+
+    homeMusicFileInput.addEventListener('change', async event => {
+        const files = Array.from(event.target.files || []);
+        if (!files.length) return;
+        const allowedFiles = files.filter(file => {
+            if (file.type.startsWith('audio/')) return true;
+            const extension = file.name.split('.').pop().toLowerCase();
+            return ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'flac'].includes(extension);
+        });
+        const oversizedFiles = allowedFiles.filter(file => file.size > 50 * 1024 * 1024);
+        const acceptedFiles = allowedFiles.filter(file => file.size <= 50 * 1024 * 1024);
+        if (allowedFiles.length !== files.length) showNotification('部分文件不是支持的音频格式，已跳过', 'warning');
+        if (oversizedFiles.length) showNotification('单首本地音乐不能超过 50MB，超出文件已跳过', 'warning');
+        if (acceptedFiles.length) {
+            acceptedFiles.slice().reverse().forEach(file => {
+                songs.unshift({
+                    title: file.name.replace(/\.[^.]+$/, ''),
+                    sub: '本地音乐',
+                    url: '',
+                    fileBlob: file,
+                    isCustom: true,
+                    isFavorite: false
+                });
+            });
+            currentIndex = 0;
+            loadSong(currentIndex);
+            if (await savePlaylist()) {
+                showNotification(`已添加 ${acceptedFiles.length} 首本地音乐`, 'success');
+            } else {
+                songs.splice(0, acceptedFiles.length).forEach(song => {
+                    const runtimeUrl = runtimeSongUrls.get(song);
+                    if (runtimeUrl) URL.revokeObjectURL(runtimeUrl);
+                });
+                currentIndex = 0;
+                loadSong(currentIndex);
+                renderPlaylist();
+            }
+        }
+        event.target.value = '';
+    });
+
     document.addEventListener('click', (e) => {
         if (!playlist.contains(e.target) && !listBtn.contains(e.target) && !player.contains(e.target) && !e.target.closest('#add-song-modal')) {
             playlist.classList.remove('active');
         }
     });
 
-    loadSong(0);
+    loadSong(0, true);
     renderPlaylist();
     setupDrag();
 
     if (settings.musicPlayerEnabled) {
         player.classList.add('visible');
     }
-};
+}
 
         function initCoreListeners() {
 

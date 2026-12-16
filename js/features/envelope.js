@@ -31,8 +31,9 @@ async function checkEnvelopeStatus() {
     let newReplyLetter = null;
     envelopeData.outbox.forEach(letter => {
         if (letter.status === 'pending' && now >= letter.replyTime) {
-            letter.status = 'replied';
             const replyContent = generateEnvelopeReplyText();
+            if (!replyContent) return;
+            letter.status = 'replied';
             const replyId = 'reply_' + Date.now() + '_' + Math.random().toString(36).substr(2,4);
             const inboxLetter = {
                 id: replyId,
@@ -128,11 +129,29 @@ window.openEnvelopeAndViewReply = function(replyId) {
 };
 
 function generateEnvelopeReplyText() {
-    const sourcePool = [...customReplies];
+    let disabledItems = new Set();
+    try {
+        disabledItems = new Set(JSON.parse(localStorage.getItem('disabledReplyItems') || '[]'));
+    } catch (error) {
+        console.warn('[envelope] 读取字卡屏蔽列表失败:', error);
+    }
+    (window.customReplyGroups || []).forEach(group => {
+        if (group.disabled && Array.isArray(group.items)) group.items.forEach(item => disabledItems.add(item));
+    });
+    const sourcePool = (customReplies || [])
+        .filter(item => !disabledItems.has(item) && String(item || '').trim());
+    const fallbackPool = typeof CONSTANTS !== 'undefined' && Array.isArray(CONSTANTS.REPLY_MESSAGES)
+        ? CONSTANTS.REPLY_MESSAGES
+        : [];
+    const usablePool = sourcePool.length ? sourcePool : fallbackPool;
+    if (!usablePool.length) {
+        showNotification('没有可用字卡，无法生成回信；请先添加字卡', 'warning');
+        return '';
+    }
     const sentenceCount = Math.floor(Math.random() * (12 - 8 + 1)) + 8;
     let replyContent = "";
     for (let i = 0; i < sentenceCount; i++) {
-        const randomSentence = sourcePool[Math.floor(Math.random() * sourcePool.length)];
+        const randomSentence = usablePool[Math.floor(Math.random() * usablePool.length)];
         const punctuation = Math.random() < 0.2 ? "！" : (Math.random() < 0.2 ? "..." : "。");
         replyContent += randomSentence + punctuation;
     }
@@ -403,9 +422,16 @@ function handleSendEnvelope() {
         addMessage({ id: Date.now(), sender: 'user', text: `【寄出的信】\n${text}`, timestamp: new Date(), status: 'sent', type: 'normal' });
     }
 
-    const minHours = 10, maxHours = 24;
-    const randomHours = Math.random() * (maxHours - minHours) + minHours;
-    const replyTime = Date.now() + randomHours * 60 * 60 * 1000;
+    let replyIntervalHours = 10;
+    try {
+        const configuredInterval = Number(localStorage.getItem('envelopeReplyIntervalHours'));
+        if (Number.isInteger(configuredInterval) && configuredInterval >= 1 && configuredInterval <= 720) {
+            replyIntervalHours = configuredInterval;
+        }
+    } catch (error) {
+        console.warn('[envelope] 读取来信间隔失败，使用默认值:', error);
+    }
+    const replyTime = Date.now() + replyIntervalHours * 60 * 60 * 1000;
     const newId = 'env_' + Date.now() + '_' + Math.random().toString(36).substr(2,4);
     envelopeData.outbox.push({
         id: newId, content: text,
@@ -416,6 +442,6 @@ function handleSendEnvelope() {
 
     cancelEnvelopeCompose();
     switchEnvTab('outbox');
-    showNotification(`信件已寄出，预计 ${Math.floor(randomHours)} 小时后收到回信 ✉️`, 'success');
+    showNotification(`信件已寄出，预计 ${replyIntervalHours} 小时后收到回信 ✉️`, 'success');
 }
 

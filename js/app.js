@@ -34,18 +34,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             console.warn('LocalForage 未加载，将使用 localStorage 降级方案');
         }
 
-        try {
-            const emergencyBackupRaw = localStorage.getItem('BACKUP_V1_critical');
-            if (emergencyBackupRaw) {
-                const emergencyBackup = JSON.parse(emergencyBackupRaw);
-                if (emergencyBackup && Array.isArray(emergencyBackup.messages) && emergencyBackup.messages.length > 0) {
-                    console.warn('[boot] 检测到紧急备份，可用于异常恢复');
-                }
-            }
-        } catch (e) {
-            console.warn('[boot] 紧急备份检查失败:', e);
-        }
-
         updateLoader('正在建立安全连接...', '10%');
         await safeAwait(initializeSession());
 
@@ -56,7 +44,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         
         await Promise.allSettled([
             safeAwait(initializeRandomUI?.()),
-            safeAwait(initMusicPlayer?.())
+            safeAwait(window.initMusicPlayer?.())
         ]);
 
         setInterval(checkStatusChange, 60000);
