@@ -67,11 +67,12 @@
     ];
 
     let catalog = null;
-    let activeCategory = 'main';
+    let activeCategory = 'custom';
     let activeSettingCategory = 'chat';
     let visibleCount = PAGE_SIZE;
     let editingCardId = null;
     let editingCustomCard = false;
+    let showOnlyDuplicateCustomCards = false;
 
     const getAppSettings = () => {
         if (typeof settings === 'undefined' || !settings) throw new Error('应用设置尚未加载');
@@ -92,7 +93,8 @@
             groupDisabled: saved.groupDisabled || {},
             disabled: saved.disabled || {},
             edits: saved.edits || {},
-            customCards: Array.isArray(saved.customCards) ? saved.customCards : []
+            customCards: Array.isArray(saved.customCards) ? saved.customCards : [],
+            legacyReplyCardsImported: saved.legacyReplyCardsImported === true
         };
     };
 
@@ -117,6 +119,61 @@
         const value = item.text || item.content || item.c || item.reply;
         if (Array.isArray(value)) return value.map(part => String(part || '').trim()).filter(Boolean).join(' / ');
         return typeof value === 'string' ? value.trim() : '';
+    };
+
+    const normalizeCardText = value => {
+        const text = getCardText(value);
+        if (typeof normalizeStringStrict === 'function') return normalizeStringStrict(text);
+        return text.trim().toLocaleLowerCase().replace(/\s+/g, ' ');
+    };
+
+    const getBaseReplyTexts = () =>
+        typeof CONSTANTS !== 'undefined' && Array.isArray(CONSTANTS.REPLY_MESSAGES)
+            ? CONSTANTS.REPLY_MESSAGES
+            : [];
+
+    const mergeLegacyReplyCards = () => {
+        const seen = new Set(getBaseReplyTexts().map(normalizeCardText).filter(Boolean));
+        libraryState.customCards.forEach(card => {
+            const normalized = normalizeCardText(card);
+            if (normalized) seen.add(normalized);
+        });
+        const legacyCards = typeof customReplies !== 'undefined' && Array.isArray(customReplies)
+            ? customReplies
+            : [];
+        const imported = [];
+        legacyCards.forEach(value => {
+            const text = getCardText(value);
+            const normalized = normalizeCardText(text);
+            if (!normalized || seen.has(normalized)) return;
+            seen.add(normalized);
+            imported.push({
+                id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                text
+            });
+        });
+        libraryState.customCards.push(...imported);
+        return imported.length;
+    };
+
+    const getDuplicateCustomCardIds = () => {
+        const seen = new Set(getBaseReplyTexts().map(normalizeCardText).filter(Boolean));
+        const duplicateIds = new Set();
+        libraryState.customCards.forEach(card => {
+            const normalized = normalizeCardText(card);
+            if (!normalized || seen.has(normalized)) {
+                duplicateIds.add(String(card.id));
+            } else {
+                seen.add(normalized);
+            }
+        });
+        return duplicateIds;
+    };
+
+    const removeDuplicateCustomCards = () => {
+        const duplicateIds = getDuplicateCustomCardIds();
+        libraryState.customCards = libraryState.customCards.filter(card => !duplicateIds.has(String(card.id)));
+        return duplicateIds.size;
     };
 
     const normalizePairGroups = (source, categoryId) => {
@@ -268,6 +325,17 @@
         ].filter(group => group.cards.length);
 
         return [
+            {
+                id: 'custom',
+                label: '我的字卡',
+                get groups() {
+                    const cards = libraryState.customCards.map(card => ({
+                        id: String(card.id),
+                        text: String(card.text || '')
+                    })).filter(card => card.text.trim());
+                    return cards.length ? [{ id: 'custom-group', name: '我的字卡', cards }] : [];
+                }
+            },
             { id: 'main', label: '默认聊天字卡', groups: normalizePairGroups(source.main, 'main') },
             { id: 'dictionary', label: '聊天词典', groups: normalizePairGroups([...(source.dict_ext || []), ...(source.dict || [])], 'dictionary') },
             { id: 'interactions', label: '互动字卡', groups: interactions },
@@ -319,17 +387,6 @@
                     text: String(text || '').trim(),
                     nativeValue: text
                 }))
-            },
-            {
-                id: 'custom',
-                label: '我的字卡',
-                get groups() {
-                    const cards = libraryState.customCards.map(card => ({
-                        id: String(card.id),
-                        text: String(card.text || '')
-                    })).filter(card => card.text.trim());
-                    return cards.length ? [{ id: 'custom-group', name: '我的字卡', cards }] : [];
-                }
             }
         ];
     };
@@ -430,6 +487,47 @@
             });
             container.appendChild(button);
         });
+    };
+
+    const ensureCustomCardTools = () => {
+        const categories = document.getElementById('mochi-card-categories');
+        if (!categories || document.getElementById('mochi-custom-card-tools')) return;
+        const tools = document.createElement('div');
+        tools.id = 'mochi-custom-card-tools';
+        tools.className = 'mochi-custom-card-tools';
+        tools.hidden = true;
+        tools.innerHTML = `
+            <button type="button" id="mochi-filter-duplicate-cards">筛选重复字卡</button>
+            <button type="button" id="mochi-delete-duplicate-cards">删除重复字卡</button>
+        `;
+        categories.after(tools);
+        tools.querySelector('#mochi-filter-duplicate-cards').addEventListener('click', () => {
+            showOnlyDuplicateCustomCards = !showOnlyDuplicateCustomCards;
+            visibleCount = PAGE_SIZE;
+            renderAll();
+        });
+        tools.querySelector('#mochi-delete-duplicate-cards').addEventListener('click', () => {
+            const removedCount = removeDuplicateCustomCards();
+            showOnlyDuplicateCustomCards = false;
+            if (removedCount) {
+                saveState();
+            }
+            visibleCount = PAGE_SIZE;
+            renderAll();
+            if (typeof showNotification === 'function') {
+                showNotification(removedCount
+                    ? `已清理 ${removedCount} 张重复或空白字卡`
+                    : '没有重复字卡', removedCount ? 'success' : 'info');
+            }
+        });
+    };
+
+    const renderCustomCardTools = () => {
+        const tools = document.getElementById('mochi-custom-card-tools');
+        if (!tools) return;
+        tools.hidden = activeCategory !== 'custom';
+        const filterButton = tools.querySelector('#mochi-filter-duplicate-cards');
+        if (filterButton) filterButton.textContent = showOnlyDuplicateCustomCards ? '显示全部字卡' : '筛选重复字卡';
     };
 
     const renderLibraryMasterToggle = () => {
@@ -553,7 +651,11 @@
 
         const groupFilter = document.getElementById('mochi-card-group-filter').value;
         const search = document.getElementById('mochi-card-search').value.trim().toLocaleLowerCase();
+        const duplicateIds = activeCategory === 'custom' && showOnlyDuplicateCustomCards
+            ? getDuplicateCustomCardIds()
+            : null;
         const filtered = getCategoryCards(category).filter(({ card, group }) => {
+            if (duplicateIds && !duplicateIds.has(String(card.id))) return false;
             if (groupFilter && group.id !== groupFilter) return false;
             return !search || `${group.name}\n${cardText(card)}`.toLocaleLowerCase().includes(search);
         });
@@ -622,7 +724,7 @@
         if (!filtered.length) {
             const empty = document.createElement('p');
             empty.className = 'mochi-card-empty';
-            empty.textContent = '没有找到字卡。';
+            empty.textContent = showOnlyDuplicateCustomCards ? '没有重复字卡。' : '没有找到字卡。';
             container.appendChild(empty);
         }
     };
@@ -738,6 +840,7 @@
     const renderAll = () => {
         renderLibraryMasterToggle();
         renderCategoryTabs();
+        renderCustomCardTools();
         renderGroupFilter();
         renderCards();
         renderStickerUploadControls();
@@ -1062,6 +1165,14 @@
     window.initMochiCardLibrary = () => {
         libraryState = getLibraryState();
         replySettings = getReplySettings();
+        if (!libraryState.legacyReplyCardsImported) {
+            const importedCount = mergeLegacyReplyCards();
+            libraryState.legacyReplyCardsImported = true;
+            saveState();
+            if (importedCount && typeof showNotification === 'function') {
+                showNotification(`已将 ${importedCount} 张原主字卡导入“我的字卡”`, 'success');
+            }
+        }
         catalog = buildCatalog();
         const modal = document.getElementById('mochi-card-library-modal');
         if (!modal) {
@@ -1069,6 +1180,7 @@
             return;
         }
         ensureTopActions(modal);
+        ensureCustomCardTools();
         if (modal.dataset.mochiBound === 'true') {
             renderAll();
             return;
