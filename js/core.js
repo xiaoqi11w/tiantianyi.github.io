@@ -1794,21 +1794,10 @@ if (partnerPersonas && partnerPersonas.length > 0 && Math.random() < 0.3) {
             const checkinReply = typeof window.getMochiCheckinReply === 'function' && lastUserMessage
                 ? window.getMochiCheckinReply(lastUserMessage.text)
                 : '';
-            const replyCount = checkinReply ? 1 : configuredReplyCount;
-            const disabledItemsOnce = (() => {
-                try {
-                    const raw = localStorage.getItem('disabledReplyItems');
-                    return raw ? new Set(JSON.parse(raw)) : new Set();
-                } catch (e) { return new Set(); }
-            })();
-            const disabledGroupItemsOnce = new Set();
-            (window.customReplyGroups || []).forEach(g => {
-                if (g.disabled && Array.isArray(g.items)) g.items.forEach(item => disabledGroupItemsOnce.add(item));
-            });
-            const customReplyPoolOnce = (customReplies || [])
-                .filter(r => !disabledItemsOnce.has(r) && !disabledGroupItemsOnce.has(r))
-                .map(r => String(r || '').trim())
-                .filter(Boolean);
+            const replyCount = configuredReplyCount;
+            const customReplyPoolOnce = typeof window.getMochiCustomReplyPool === 'function'
+                ? window.getMochiCustomReplyPool()
+                : [];
             const systemReplyPoolOnce = typeof window.getMochiSystemReplyPool === 'function'
                 ? window.getMochiSystemReplyPool(lastUserMessage ? lastUserMessage.text : '')
                 : [];
@@ -1823,13 +1812,16 @@ if (partnerPersonas && partnerPersonas.length > 0 && Math.random() < 0.3) {
 
             // 确认有可用回复后再展示“正在输入中”，避免空转
             showTypingIndicator();
-            let delay = 0;
+            const totalReplyDelay = settings.replyDelayMin
+                + Math.random() * (settings.replyDelayMax - settings.replyDelayMin);
             const recentUserMsgs = settings.replyEnabled
                 ? messages.filter(m => m.sender === 'user' && m.text).slice(-10)
                 : [];
             for (let i = 0; i < replyCount; i++) {
-                const delayRange = settings.replyDelayMax - settings.replyDelayMin;
-                delay += settings.replyDelayMin + Math.random() * delayRange;
+                const delay = replyCount === 1
+                    ? totalReplyDelay
+                    : settings.replyDelayMin
+                        + (totalReplyDelay - settings.replyDelayMin) * i / (replyCount - 1);
                 scheduleBackgroundTimer(() => {
                     try {
                     const currentSystemReplyPool = typeof window.getMochiSystemReplyPool === 'function'
@@ -1838,12 +1830,10 @@ if (partnerPersonas && partnerPersonas.length > 0 && Math.random() < 0.3) {
                     const currentCheckinReply = checkinReply && typeof window.getMochiCheckinReply === 'function' && lastUserMessage
                         ? window.getMochiCheckinReply(lastUserMessage.text)
                         : '';
-                    const useSystemCards = (!!currentCheckinReply && i === 0)
-                        || !customReplyPoolOnce.length
-                        || (currentSystemReplyPool.length > 0 && Math.random() >= customCardProbability / 100);
-                    const replyPool = currentCheckinReply && i === 0
-                        ? [currentCheckinReply]
-                        : useSystemCards ? currentSystemReplyPool : customReplyPoolOnce;
+                    const systemReplyPool = currentCheckinReply ? [currentCheckinReply] : currentSystemReplyPool;
+                    const useSystemCards = !customReplyPoolOnce.length
+                        || (systemReplyPool.length > 0 && Math.random() >= customCardProbability / 100);
+                    const replyPool = useSystemCards ? systemReplyPool : customReplyPoolOnce;
                     // 被屏蔽或无效项直接换下一个，尽量保证每次都产出可用回复
                     let replyText = '';
                     for (let t = 0; t < 6; t++) {

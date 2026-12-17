@@ -11378,6 +11378,13 @@
             line-height: 1.4;
         }
         .mochi-setting-row input[type="number"] { width: 82px; }
+        .mochi-setting-row .mochi-reply-delay-input {
+            width: 96px;
+            min-height: 44px;
+            font-size: 16px;
+            pointer-events: auto;
+            touch-action: manipulation;
+        }
         .mochi-setting-row input[type="checkbox"] {
             width: 21px;
             height: 21px;

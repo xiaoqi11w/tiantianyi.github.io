@@ -783,13 +783,19 @@
         if (activeSettingCategory === 'chat') {
             title.textContent = '聊天回复';
             description.textContent = '这些设置会影响对方的自动回复与字卡抽取。';
-            appendSettingRow(container, '最短回复间隔（秒）', '每条自动回复前等待的最短时间。', makeNumberInput(settings.replyDelayMin / 1000, 1, 120), 'replyDelayMin');
-            appendSettingRow(container, '最长回复间隔（秒）', '每条自动回复前等待的最长时间。', makeNumberInput(settings.replyDelayMax / 1000, 1, 120), 'replyDelayMax');
+            const minDelayInput = makeNumberInput(settings.replyDelayMin / 1000, 1, 360);
+            minDelayInput.className = 'mochi-reply-delay-input';
+            minDelayInput.inputMode = 'numeric';
+            appendSettingRow(container, '最短回复间隔（秒）', '本轮自动回复开始前等待的最短时间。', minDelayInput, 'replyDelayMin');
+            const maxDelayInput = makeNumberInput(settings.replyDelayMax / 1000, 1, 1560);
+            maxDelayInput.className = 'mochi-reply-delay-input';
+            maxDelayInput.inputMode = 'numeric';
+            appendSettingRow(container, '最长回复间隔（秒）', '本轮回复（包括多条字卡）完成前等待的最长时间。', maxDelayInput, 'replyDelayMax');
             appendSettingRow(container, '最少连续回复数', '每次触发时至少发送几条。', makeNumberInput(settings.replyCountMin, 1, 10), 'replyCountMin');
             appendSettingRow(container, '最多连续回复数', '每次触发时最多发送几条。', makeNumberInput(settings.replyCountMax, 1, 10), 'replyCountMax');
             appendSettingRow(container, '启用自动回复', '关闭后对方不会自动回复聊天消息。', makeCheckbox(settings.replyEnabled), 'replyEnabled');
-            appendSettingRow(container, '我的字卡使用占比（%）', '控制聊天回复中使用自定义字卡的比例；其余按原有设置从系统字卡中抽取。', makeNumberInput(replySettings.defaultCardProbability, 0, 100), 'defaultCardProbability');
-            appendSettingRow(container, '启用系统预设字卡', '关闭后自动回复仅从自定义字卡中抽取。', makeCheckbox(replySettings.systemCardsEnabled !== false), 'systemCardsEnabled');
+            appendSettingRow(container, '我的字卡使用占比（%）', '控制从字卡库“我的字卡”抽取的比例；其余从当前启用的系统字卡中抽取。', makeNumberInput(replySettings.defaultCardProbability, 0, 100), 'defaultCardProbability');
+            appendSettingRow(container, '启用系统预设字卡', '关闭后自动回复只从字卡库“我的字卡”抽取。', makeCheckbox(replySettings.systemCardsEnabled !== false), 'systemCardsEnabled');
             appendSettingRow(container, '启用词典拼字造句', '开启后，部分自动回复会从聊天词典组合短句。', makeCheckbox(replySettings.dictionarySpellingEnabled), 'dictionarySpellingEnabled');
             appendSettingRow(container, '拼字造句概率（%）', '每条回复触发词典拼字的概率。', makeNumberInput(replySettings.dictionarySpellingProbability, 0, 100), 'dictionarySpellingProbability');
             appendSettingRow(container, '拼字最少词数', '每句至少组合的词条数量。', makeNumberInput(replySettings.dictionaryWordMin, 1, 10), 'dictionaryWordMin');
@@ -850,7 +856,9 @@
 
     const setSettingValue = (key, value) => {
         if (key === 'replyDelayMin' || key === 'replyDelayMax') {
-            settings[key] = Math.max(1000, Math.min(120000, Number(value) * 1000));
+            const seconds = Number.parseInt(String(value), 10);
+            const maxSeconds = key === 'replyDelayMin' ? 360 : 1560;
+            settings[key] = Math.max(1000, Math.min(maxSeconds * 1000, (Number.isFinite(seconds) ? seconds : 1) * 1000));
             if (settings.replyDelayMin > settings.replyDelayMax) {
                 if (key === 'replyDelayMin') settings.replyDelayMax = settings.replyDelayMin;
                 else settings.replyDelayMin = settings.replyDelayMax;
@@ -896,7 +904,14 @@
             }
         }
         saveState();
-        renderSettings();
+        if (key === 'replyDelayMin' || key === 'replyDelayMax') {
+            ['replyDelayMin', 'replyDelayMax'].forEach(delayKey => {
+                const delayInput = document.querySelector(`[data-setting-key="${delayKey}"]`);
+                if (delayInput) delayInput.value = String(settings[delayKey] / 1000);
+            });
+        } else {
+            renderSettings();
+        }
     };
 
     const openEditor = (cardId, isCustom) => {
@@ -1064,12 +1079,16 @@
         if (!libraryState) libraryState = getLibraryState();
         if (!replySettings) replySettings = getReplySettings();
         if (!catalog) catalog = buildCatalog();
+        if (!libraryState.legacyReplyCardsImported) {
+            mergeLegacyReplyCards();
+            libraryState.legacyReplyCardsImported = true;
+            saveState();
+        }
     };
 
     const getMochiSystemReplyPool = messageText => {
         ensureInitialized();
-        const customPool = getEnabledCards('custom');
-        if (replySettings.systemCardsEnabled === false) return customPool;
+        if (replySettings.systemCardsEnabled === false) return [];
 
         const text = String(messageText || '');
         const contextualPool = [];
@@ -1082,8 +1101,12 @@
         ['main', 'interactions', 'mood', 'taMood', 'drift'].forEach(categoryId => {
             pool.push(...getEnabledCards(categoryId));
         });
-        pool.push(...customPool);
         return pool;
+    };
+
+    const getMochiCustomReplyPool = () => {
+        ensureInitialized();
+        return getEnabledCards('custom');
     };
 
     const getMochiDictionaryWords = () => {
@@ -1141,6 +1164,7 @@
     window.getMochiReplySettings = getReplySettings;
     window.getMochiSystemReplyPool = getMochiSystemReplyPool;
     window.getMochiChatReplyPool = getMochiSystemReplyPool;
+    window.getMochiCustomReplyPool = getMochiCustomReplyPool;
     window.getMochiDictionaryWords = getMochiDictionaryWords;
     window.getMochiCheckinReply = getMochiCheckinReply;
     window.formatMochiReplyCard = formatMochiReplyCard;
@@ -1165,15 +1189,15 @@
     window.initMochiCardLibrary = () => {
         libraryState = getLibraryState();
         replySettings = getReplySettings();
+        catalog = buildCatalog();
+        const importedCount = libraryState.legacyReplyCardsImported ? 0 : mergeLegacyReplyCards();
         if (!libraryState.legacyReplyCardsImported) {
-            const importedCount = mergeLegacyReplyCards();
             libraryState.legacyReplyCardsImported = true;
             saveState();
             if (importedCount && typeof showNotification === 'function') {
                 showNotification(`已将 ${importedCount} 张原主字卡导入“我的字卡”`, 'success');
             }
         }
-        catalog = buildCatalog();
         const modal = document.getElementById('mochi-card-library-modal');
         if (!modal) {
             renderAll();
